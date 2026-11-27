@@ -70,16 +70,23 @@ export async function createSession(
   return { token, expiresAt };
 }
 
-/** Resolves a cookie token to its instructor, or null if missing, unknown or expired. */
-export async function getInstructorBySessionToken(
+/** What a valid session tells the app: who is signed in, and whether a password change comes first. */
+export type SessionState = { instructor: PublicInstructor; mustChangePassword: boolean };
+
+/** Resolves a cookie token to the session state, or null if missing, unknown, expired or disabled. */
+export async function getSessionStateByToken(
   token: string | undefined,
   now: Date = new Date(),
-): Promise<PublicInstructor | null> {
+): Promise<SessionState | null> {
   if (!token || token.length > 128) return null;
 
   const session = await prisma.instructorSession.findUnique({
     where: { tokenHash: hashSessionToken(token) },
-    select: { id: true, expiresAt: true, instructor: { select: { ...publicSelect, isActive: true } } },
+    select: {
+      id: true,
+      expiresAt: true,
+      instructor: { select: { ...publicSelect, isActive: true, mustChangePassword: true } },
+    },
   });
   if (!session) return null;
 
@@ -90,8 +97,61 @@ export async function getInstructorBySessionToken(
   // A deactivated instructor loses access on the very next request, even with an open session.
   if (!session.instructor.isActive) return null;
 
-  const { isActive: _isActive, ...instructor } = session.instructor;
-  return instructor;
+  const { isActive: _isActive, mustChangePassword, ...instructor } = session.instructor;
+  return { instructor, mustChangePassword };
+}
+
+/** Resolves a cookie token to its instructor, or null. */
+export async function getInstructorBySessionToken(
+  token: string | undefined,
+  now: Date = new Date(),
+): Promise<PublicInstructor | null> {
+  return (await getSessionStateByToken(token, now))?.instructor ?? null;
+}
+
+/** True when an administrator reset the password and the instructor has not changed it yet. */
+export async function isPasswordChangeRequired(instructorId: number): Promise<boolean> {
+  const row = await prisma.instructor.findUnique({ where: { id: instructorId }, select: { mustChangePassword: true } });
+  return row?.mustChangePassword === true;
+}
+
+/**
+ * The signed-in instructor sets a new password. The current password must be
+ * correct. Every OTHER open session is ended, so an old or leaked session stops
+ * working; the session making the change stays signed in.
+ */
+export async function changeOwnPassword(input: {
+  instructorId: number;
+  currentSessionToken: string;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  const instructor = await prisma.instructor.findUnique({
+    where: { id: input.instructorId },
+    select: { passwordHash: true },
+  });
+  if (!instructor) throw new AppError(401, "UNAUTHENTICATED", "You must be logged in to do this.");
+
+  if (!(await verifyPassword(instructor.passwordHash, input.currentPassword))) {
+    const message = "Your current password is incorrect.";
+    throw new AppError(400, "WRONG_CURRENT_PASSWORD", message, { fields: { currentPassword: message } });
+  }
+  if (await verifyPassword(instructor.passwordHash, input.newPassword)) {
+    const message = "Choose a password that is different from your current one.";
+    throw new AppError(400, "PASSWORD_UNCHANGED", message, { fields: { newPassword: message } });
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  const keepTokenHash = hashSessionToken(input.currentSessionToken);
+  await prisma.$transaction([
+    prisma.instructor.update({
+      where: { id: input.instructorId },
+      data: { passwordHash, mustChangePassword: false },
+    }),
+    prisma.instructorSession.deleteMany({
+      where: { instructorId: input.instructorId, NOT: { tokenHash: keepTokenHash } },
+    }),
+  ]);
 }
 
 /** Logout: really invalidates the session on the server. Safe to call with an unknown token. */

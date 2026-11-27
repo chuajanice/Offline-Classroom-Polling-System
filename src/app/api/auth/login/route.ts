@@ -4,7 +4,7 @@ import { assertSameOrigin, errorResponse, jsonOk, readJsonBody } from "@/lib/api
 import { loginLimiter } from "@/lib/rate-limit";
 import { setSessionCookie } from "@/lib/session";
 import { loginSchema, parseOrThrow } from "@/lib/validation";
-import { authenticate, createSession } from "@/services/auth.service";
+import { authenticate, createSession, isPasswordChangeRequired } from "@/services/auth.service";
 
 export async function POST(request: Request) {
   try {
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     loginLimiter.reset(email);
 
     const { token, expiresAt } = await createSession(instructor.id);
-    const response = jsonOk({ instructor });
+    const response = jsonOk({ instructor, mustChangePassword: await isPasswordChangeRequired(instructor.id) });
     setSessionCookie(response, request, token, expiresAt);
     return response;
   } catch (error) {
