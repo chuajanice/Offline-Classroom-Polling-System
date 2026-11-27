@@ -19,3 +19,25 @@ export function parseOrThrow<T extends z.ZodType>(schema: T, input: unknown): z.
   }
   throw new AppError(400, "VALIDATION_FAILED", "Please check the highlighted fields.", { fields });
 }
+
+export const instructorListQuerySchema = z.object({
+  q: z.string().trim().max(100).default(""),
+  status: z.enum(["all", "active", "inactive"]).default("all"),
+  sort: z.enum(["registered", "lastLogin", "name"]).default("registered"),
+  dir: z.enum(["asc", "desc"]).default("desc"),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+});
+export type InstructorListQuery = z.infer<typeof instructorListQuerySchema>;
+
+export const deactivateSchema = z.object({
+  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(255, "Keep the reason under 255 characters."),
+});
+
+/** Route parameter ids: positive whole numbers only. Anything else is a 400. */
+export function parseIdParam(value: string): number {
+  const id = Number(value);
+  if (!/^\d{1,9}$/.test(value) || !Number.isSafeInteger(id) || id < 1) {
+    throw new AppError(400, "INVALID_ID", "Invalid instructor id.");
+  }
+  return id;
+}

@@ -20,7 +20,7 @@ type NavItem = { href: string; label: string; icon: typeof LayoutDashboard; read
 
 const NAV: NavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, ready: true },
-  { href: "/admin/instructors", label: "Instructors", icon: GraduationCap, ready: false },
+  { href: "/admin/instructors", label: "Instructors", icon: GraduationCap, ready: true },
   { href: "/admin/devices", label: "Devices", icon: Cpu, ready: false },
   { href: "/admin/certificates", label: "Certificates", icon: ShieldCheck, ready: false },
   { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock, ready: false },

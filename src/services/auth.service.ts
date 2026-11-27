@@ -46,6 +46,11 @@ export async function authenticate(emailInput: string, password: string): Promis
   if (!instructor || !passwordOk) {
     throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
   }
+  // Checked only after the password is verified, so a disabled account is not revealed to strangers.
+  if (!instructor.isActive) {
+    throw new AppError(403, "ACCOUNT_DISABLED", "This account is disabled. Contact your administrator.");
+  }
+  await prisma.instructor.update({ where: { id: instructor.id }, data: { lastLoginAt: new Date() } });
   return { id: instructor.id, fullName: instructor.fullName, email: instructor.email };
 }
 
@@ -74,7 +79,7 @@ export async function getInstructorBySessionToken(
 
   const session = await prisma.instructorSession.findUnique({
     where: { tokenHash: hashSessionToken(token) },
-    select: { id: true, expiresAt: true, instructor: { select: publicSelect } },
+    select: { id: true, expiresAt: true, instructor: { select: { ...publicSelect, isActive: true } } },
   });
   if (!session) return null;
 
@@ -82,7 +87,11 @@ export async function getInstructorBySessionToken(
     await prisma.instructorSession.deleteMany({ where: { id: session.id } });
     return null;
   }
-  return session.instructor;
+  // A deactivated instructor loses access on the very next request, even with an open session.
+  if (!session.instructor.isActive) return null;
+
+  const { isActive: _isActive, ...instructor } = session.instructor;
+  return instructor;
 }
 
 /** Logout: really invalidates the session on the server. Safe to call with an unknown token. */
