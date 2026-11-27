@@ -42,6 +42,14 @@ model Instructor {
   passwordHash String   @map("password_hash") @db.VarChar(255)
   createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
 
+  // ---- Administrator module (additive; see the add_administrator_module migration) ----
+  /// false = deactivated by an administrator. Existing instructors default to active.
+  isActive           Boolean   @default(true) @map("is_active")
+  /// true = must set a new password at next login (after an administrator reset).
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  /// Last successful instructor login. NULL until the first login.
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(0)
+
   classrooms           Classroom[]
   retakeAuthorizations RetakeAuthorization[]
   sessions             InstructorSession[]
@@ -297,3 +305,71 @@ model AttemptStart {
   @@map("attempt_starts")
 }
 
+// -----------------------------------------------------------------------------
+// Administrator module (Phase 2)
+//
+// Separate from instructors on purpose: administrators have their own table,
+// their own sessions and their own cookie. Administrator sessions never
+// authenticate an instructor, and instructor sessions never authenticate an
+// administrator.
+// -----------------------------------------------------------------------------
+model SystemAdministrator {
+  id                 Int       @id @default(autoincrement())
+  fullName           String    @map("full_name") @db.VarChar(120)
+  /// Stored trimmed + lower-cased by the service layer.
+  email              String    @unique @db.VarChar(150)
+  /// Argon2id hash. Never a plaintext password.
+  passwordHash       String    @map("password_hash") @db.VarChar(255)
+  isActive           Boolean   @default(true) @map("is_active")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(0)
+
+  sessions AdministratorSession[]
+
+  @@map("system_administrators")
+}
+
+/// Server-side administrator session. Only the SHA-256 hash of the cookie
+/// token is stored. ON DELETE CASCADE: sessions are ephemeral, not history.
+model AdministratorSession {
+  id              Int      @id @default(autoincrement())
+  administratorId Int      @map("administrator_id")
+  /// SHA-256 (hex) of the random token held in the HttpOnly admin cookie.
+  tokenHash       String   @unique @map("token_hash") @db.Char(64)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  lastUsedAt      DateTime @default(now()) @map("last_used_at") @db.DateTime(0)
+  expiresAt       DateTime @map("expires_at") @db.DateTime(0)
+
+  administrator SystemAdministrator @relation(fields: [administratorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([administratorId])
+  @@index([expiresAt])
+  @@map("administrator_sessions")
+}
+
+/// Append-only record of important actions. Audit rows are never edited or
+/// deleted by the application. actorId has no foreign key on purpose: failed
+/// logins for unknown e-mails have no actor, and history must survive changes.
+/// metadata must never contain passwords, session tokens, private keys or
+/// other secrets.
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  actorId      Int?     @map("actor_id")
+  /// "SYSTEM_ADMIN", "INSTRUCTOR", "STUDENT" or "ANONYMOUS".
+  actorRole    String   @map("actor_role") @db.VarChar(20)
+  /// For example "LOGIN_FAILED", "INSTRUCTOR_DEACTIVATED".
+  action       String   @db.VarChar(60)
+  resourceType String?  @map("resource_type") @db.VarChar(60)
+  resourceId   String?  @map("resource_id") @db.VarChar(60)
+  description  String   @db.VarChar(255)
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
