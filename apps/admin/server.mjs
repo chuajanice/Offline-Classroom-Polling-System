@@ -1,0 +1,54 @@
+// HTTPS server for the ADMINISTRATOR application.
+//
+// Every connection is checked against ADMIN_ALLOWED_IPS before Next.js sees it.
+// Addresses that are not on the list receive "403 Forbidden" and nothing else.
+import { createServer } from "node:https";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import next from "next";
+import { isAllowedAddress, parseAllowlist } from "./server/ip-allowlist.mjs";
+
+// Load apps/admin/.env without adding a dependency (Node 20.12+ / 22+).
+if (existsSync(join(process.cwd(), ".env")) && process.loadEnvFile) {
+  process.loadEnvFile(join(process.cwd(), ".env"));
+}
+
+const hostname = "0.0.0.0";
+const port = Number(process.env.PORT) || 3001;
+const dev = false;
+const certificatesDirectory = join(process.cwd(), process.env.ADMIN_CERT_DIR ?? "certificates");
+
+const allowlist = parseAllowlist(process.env.ADMIN_ALLOWED_IPS);
+
+const httpsOptions = {
+  key: readFileSync(join(certificatesDirectory, "pollify-admin-key.pem")),
+  cert: readFileSync(join(certificatesDirectory, "pollify-admin-cert.pem")),
+};
+
+const app = next({ dev, hostname, port });
+const handle = app.getRequestHandler();
+
+async function startServer() {
+  await app.prepare();
+
+  createServer(httpsOptions, (req, res) => {
+    const remote = req.socket.remoteAddress;
+    if (!isAllowedAddress(remote, allowlist)) {
+      // Logged without the request path or any headers.
+      console.warn(`[admin] blocked connection from ${remote ?? "unknown"}`);
+      res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+      res.end("Forbidden");
+      return;
+    }
+    handle(req, res);
+  }).listen(port, hostname, () => {
+    console.log("Pollify ADMIN HTTPS server running at:");
+    console.log(`  Local:   https://localhost:${port}`);
+    console.log(`  Allowed: ${process.env.ADMIN_ALLOWED_IPS || "loopback only"}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error("Failed to start Pollify admin server:", error.message);
+  process.exit(1);
+});

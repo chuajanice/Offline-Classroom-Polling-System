@@ -1,0 +1,9 @@
+node_modules/
+.next/
+src/generated/
+certificates/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts

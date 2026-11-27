@@ -20,6 +20,13 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+// Administrator application (apps/admin) gets its own generated client from the
+// SAME schema, so there is one set of tables and migrations but two separate apps.
+generator adminClient {
+  provider = "prisma-client"
+  output   = "../apps/admin/src/generated/prisma"
+}
+
 datasource db {
   provider = "mysql"
 }
