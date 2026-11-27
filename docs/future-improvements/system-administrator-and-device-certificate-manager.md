@@ -1,8 +1,41 @@
 # Pollify – Future Improvement: System Administrator & Device Certificate Management
 
-**Status:** Deferred – Not part of the current development phase  
-**Priority:** Future Improvement  
+**Status:** Partially Implemented – Administrator foundation and instructor management are active; device registration and certificates remain deferred
+**Priority:** Complete the remaining device-certificate module
 **Project:** Pollify – Offline Classroom Polling System
+
+## Implementation Status – 2026-11-27
+
+The following parts of this specification have been implemented in the current project:
+
+- Separate `SystemAdministrator` and `AdministratorSession` database models.
+- Additive administrator fields on the existing instructor model:
+  - `isActive`
+  - `mustChangePassword`
+- Administrator login, logout, session lookup, and dashboard pages in the dedicated admin application.
+- Instructor account listing, filtering, activation, deactivation, detail view, and temporary-password reset.
+- Deactivated instructors have their open sessions removed and cannot authenticate.
+- Temporary passwords are hashed; the plaintext value is returned once to the administrator and is never written to audit logs.
+- Administrator sessions use a SHA-256 token hash, a four-hour maximum lifetime, and a 30-minute inactivity timeout.
+- Administrator login protection includes e-mail-based throttling, per-IP throttling, and secure same-origin checks.
+- Client addresses for administrator throttling and audit records come from the HTTPS server connection. Spoofable headers such as `X-Forwarded-For` are ignored.
+- The administrator HTTPS server rejects connections outside `ADMIN_ALLOWED_IPS`.
+- Administrator actions are recorded in append-only `AuditLog` records.
+- The administrator dashboard and instructor-management services deliberately do not read classroom content, activities, questions, responses, or student submissions.
+
+The following parts of this specification remain not implemented:
+
+- Physical student and instructor device registration.
+- Device certificate models and database records.
+- Dedicated Client Certificate Authority.
+- X.509 certificate generation and five-year validity.
+- Certificate installation packages.
+- Certificate revocation, replacement, and expiration management.
+- Display-number allocation and cryptographic serial-number tracking.
+- Mutual-TLS device authentication.
+- Administrator setup and operational procedures for certificate management.
+
+The implementation status does not supersede the security and compatibility requirements in the rest of this document. The device-certificate portion remains deferred until the working administrator and instructor modules are fully stabilized.
 
 ## 1. Objective
 
@@ -10,7 +43,7 @@ Implement a dedicated System Administrator module for Pollify to manage instruct
 
 This improvement must be implemented only after the core Instructor and Student modules are completed, tested, and stable.
 
-**Important:** Do not implement this feature during the current development phase. This document is a saved specification for future development.
+**Important:** The administrator account and instructor-management foundation may be used in the current project. The device registration and certificate portion of this document remains deferred and must be implemented as a separate, secure, tested phase.
 
 ## 2. Existing System Requirements to Preserve
 
