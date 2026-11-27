@@ -49,3 +49,10 @@ export class FailedAttemptLimiter {
 const globalForAdminLimiter = globalThis as unknown as { adminLoginLimiter?: FailedAttemptLimiter };
 export const adminLoginLimiter: FailedAttemptLimiter =
   globalForAdminLimiter.adminLoginLimiter ?? (globalForAdminLimiter.adminLoginLimiter = new FailedAttemptLimiter());
+
+// Per-address limiter: counts failures from one computer across ALL e-mail addresses,
+// so guessing many accounts from one machine is also blocked. Higher limit, since
+// several administrators may share one office address.
+const globalForAdminIpLimiter = globalThis as unknown as { adminIpLimiter?: FailedAttemptLimiter };
+export const adminIpLimiter: FailedAttemptLimiter =
+  globalForAdminIpLimiter.adminIpLimiter ?? (globalForAdminIpLimiter.adminIpLimiter = new FailedAttemptLimiter(20));

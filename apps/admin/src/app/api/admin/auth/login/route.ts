@@ -1,18 +1,13 @@
 // POST /api/admin/auth/login: verify administrator credentials and start a session.
 import { AppError } from "@/lib/errors";
 import { assertSameOrigin, errorResponse, jsonOk, readJsonBody } from "@/lib/api";
-import { adminLoginLimiter } from "@/lib/rate-limit";
+import { adminIpLimiter, adminLoginLimiter } from "@/lib/rate-limit";
 import { setAdminSessionCookie } from "@/lib/admin-session";
 import { adminLoginSchema, parseOrThrow } from "@/lib/validation";
 import { normalizeAdminEmail } from "@/lib/normalize";
 import { authenticateAdmin, createAdminSession } from "@/services/admin-auth.service";
 import { recordAudit } from "@/services/audit-log.service";
-
-/** The client address is only known when a reverse proxy passes it on. On this LAN deployment it is usually null. */
-function clientIp(request: Request): string | null {
-  const forwarded = request.headers.get("x-forwarded-for");
-  return forwarded ? forwarded.split(",")[0].trim() : null;
-}
+import { clientIp } from "@/lib/request-info";
 
 export async function POST(request: Request) {
   try {
@@ -21,9 +16,12 @@ export async function POST(request: Request) {
     const key = normalizeAdminEmail(email);
     const ip = clientIp(request);
 
+    const ipKey = ip ? `ip:${ip}` : null;
+    const ipGate = ipKey ? adminIpLimiter.check(ipKey) : { allowed: true, retryAfterSeconds: 0 };
     const gate = adminLoginLimiter.check(key);
-    if (!gate.allowed) {
-      const minutes = Math.ceil(gate.retryAfterSeconds / 60);
+    const blocked = !ipGate.allowed ? ipGate : !gate.allowed ? gate : null;
+    if (blocked) {
+      const minutes = Math.max(1, Math.ceil(blocked.retryAfterSeconds / 60));
       await recordAudit({
         actorRole: "ANONYMOUS",
         action: "ADMIN_LOGIN_THROTTLED",
@@ -34,7 +32,7 @@ export async function POST(request: Request) {
         429,
         "TOO_MANY_ATTEMPTS",
         `Too many failed sign-in attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
-        { headers: { "Retry-After": String(gate.retryAfterSeconds) } },
+        { headers: { "Retry-After": String(blocked.retryAfterSeconds) } },
       );
     }
 
@@ -44,6 +42,7 @@ export async function POST(request: Request) {
     } catch (error) {
       if (error instanceof AppError && error.status === 401) {
         adminLoginLimiter.recordFailure(key);
+        if (ipKey) adminIpLimiter.recordFailure(ipKey);
         await recordAudit({
           actorRole: "ANONYMOUS",
           action: "ADMIN_LOGIN_FAILED",

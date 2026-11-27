@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ADMIN_IDLE_TIMEOUT_MS,
   generateAdminSessionToken,
   hashAdminSessionToken,
+  isIdleExpired,
   isSameOrigin,
 } from "../src/lib/security";
 import { FailedAttemptLimiter } from "../src/lib/rate-limit";
@@ -46,4 +48,11 @@ test("successful login resets the failure count", () => {
   limiter.reset("x");
   limiter.recordFailure("x");
   assert.equal(limiter.check("x").allowed, true);
+});
+
+test("an administrator session is idle-expired after 30 minutes without activity", () => {
+  const last = new Date("2026-11-27T10:00:00Z");
+  assert.equal(ADMIN_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
+  assert.equal(isIdleExpired(last, new Date(last.getTime() + 29 * 60 * 1000)), false);
+  assert.equal(isIdleExpired(last, new Date(last.getTime() + 31 * 60 * 1000)), true);
 });

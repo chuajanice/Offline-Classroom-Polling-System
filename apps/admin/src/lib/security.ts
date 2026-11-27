@@ -8,6 +8,14 @@ export const ADMIN_SESSION_COOKIE_NAME = "admin_session";
 /** Administrator sessions are shorter than instructor sessions (4 hours). */
 export const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 
+/** An administrator session also ends after this long without any request. */
+export const ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
+/** Pure decision used by the session lookup, so it can be unit-tested. */
+export function isIdleExpired(lastUsedAt: Date, now: Date): boolean {
+  return now.getTime() - lastUsedAt.getTime() > ADMIN_IDLE_TIMEOUT_MS;
+}
+
 /** Refresh lastUsedAt at most this often, to avoid a database write on every request. */
 export const ADMIN_LAST_USED_REFRESH_MS = 5 * 60 * 1000;
 

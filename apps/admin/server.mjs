@@ -6,7 +6,7 @@ import { createServer } from "node:https";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import next from "next";
-import { isAllowedAddress, parseAllowlist } from "./server/ip-allowlist.mjs";
+import { isAllowedAddress, normalizeRemoteAddress, parseAllowlist } from "./server/ip-allowlist.mjs";
 
 // Load apps/admin/.env without adding a dependency (Node 20.12+ / 22+).
 if (existsSync(join(process.cwd(), ".env")) && process.loadEnvFile) {
@@ -40,6 +40,8 @@ async function startServer() {
       res.end("Forbidden");
       return;
     }
+    // Overwrite anything the visitor sent: only this value is trusted as the client address.
+    req.headers["x-pollify-client-ip"] = normalizeRemoteAddress(remote);
     handle(req, res);
   }).listen(port, hostname, () => {
     console.log("Pollify ADMIN HTTPS server running at:");

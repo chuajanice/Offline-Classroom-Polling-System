@@ -1,5 +1,8 @@
-/** Client address for the audit trail. Only known when a reverse proxy passes it on. */
+/**
+ * Client address for throttling and the audit trail. Taken ONLY from the header
+ * that our own HTTPS server sets from the real connection (server.mjs). Headers
+ * such as X-Forwarded-For are ignored, because any visitor can send those.
+ */
 export function clientIp(request: Request): string | null {
-  const forwarded = request.headers.get("x-forwarded-for");
-  return forwarded ? forwarded.split(",")[0].trim() : null;
+  return request.headers.get("x-pollify-client-ip") || null;
 }

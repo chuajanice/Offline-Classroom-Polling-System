@@ -6,6 +6,7 @@ import { getDummyHash, verifyPassword } from "../lib/auth";
 import { normalizeAdminEmail } from "../lib/normalize";
 import {
   ADMIN_LAST_USED_REFRESH_MS,
+  isIdleExpired,
   ADMIN_SESSION_TTL_MS,
   generateAdminSessionToken,
   hashAdminSessionToken,
@@ -71,7 +72,7 @@ export async function getAdminBySessionToken(
   });
   if (!session) return null;
 
-  if (session.expiresAt <= now) {
+  if (session.expiresAt <= now || isIdleExpired(session.lastUsedAt, now)) {
     await prisma.administratorSession.deleteMany({ where: { id: session.id } });
     return null;
   }
