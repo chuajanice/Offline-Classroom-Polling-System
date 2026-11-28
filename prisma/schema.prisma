@@ -336,6 +336,7 @@ model SystemAdministrator {
 
   sessions          AdministratorSession[]
   registeredDevices RegisteredDevice[]
+  issuedCertificates DeviceCertificate[]
 
   @@map("system_administrators")
 }
@@ -415,10 +416,39 @@ model RegisteredDevice {
 
   instructor Instructor?         @relation(fields: [instructorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   registrar  SystemAdministrator @relation(fields: [registeredBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  certificates DeviceCertificate[]
 
   @@index([ownerType, status])
   @@index([instructorId])
   @@index([studentReference])
   @@index([registeredBy])
   @@map("registered_devices")
+}
+
+// -----------------------------------------------------------------------------
+// Phase 8: device certificates issued by the device CA on the admin computer.
+// The CA private key is never stored here. Only the public certificate metadata is.
+// -----------------------------------------------------------------------------
+model DeviceCertificate {
+  id               Int       @id @default(autoincrement())
+  deviceId         Int       @map("device_id")
+  /// Hex serial number, unique across this CA.
+  serialNumber     String    @unique @map("serial_number") @db.VarChar(64)
+  subject          String    @db.VarChar(255)
+  issuedAt         DateTime  @map("issued_at") @db.DateTime(0)
+  expiresAt        DateTime  @map("expires_at") @db.DateTime(0)
+  /// "ACTIVE" or "REVOKED". Expiry is computed from expires_at, not stored.
+  status           String    @default("ACTIVE") @db.VarChar(12)
+  revokedAt        DateTime? @map("revoked_at") @db.DateTime(0)
+  revocationReason String?   @map("revocation_reason") @db.VarChar(255)
+  issuedBy         Int       @map("issued_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+
+  device   RegisteredDevice    @relation(fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  issuer   SystemAdministrator @relation(fields: [issuedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([deviceId, status])
+  @@index([expiresAt])
+  @@index([issuedBy])
+  @@map("device_certificates")
 }

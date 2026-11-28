@@ -7,3 +7,4 @@ certificates/
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+ca/

@@ -4,6 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import { requireAdmin } from "@/lib/admin-session";
 import { parseIdParam } from "@/lib/validation";
 import { getDeviceDetail } from "@/services/device-management.service";
+import { listDeviceCertificates } from "@/services/device-certificate.service";
+import { CertificateIssuePanel } from "@/components/admin/CertificateIssuePanel";
+import { CertificateRevokeButton } from "@/components/admin/CertificateRevokeButton";
 import { DeviceActions } from "@/components/admin/DeviceActions";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +27,7 @@ export default async function DeviceDetailPage({ params }: { params: Promise<{ i
   const result = await getDeviceDetail(id);
   if (!result) notFound();
   const { device, history } = result;
+  const certificates = await listDeviceCertificates(device.id);
 
   return (
     <div className="space-y-8">
@@ -76,6 +80,31 @@ export default async function DeviceDetailPage({ params }: { params: Promise<{ i
               Certificates for this device are issued in a later phase. This entry only records the registration.
             </p>
           </div>
+
+          <div className="neu p-6">
+            <h2 className="mb-4 text-lg font-bold">Certificates</h2>
+            {certificates.length === 0 ? (
+              <p className="muted text-sm">No certificate has been issued for this device.</p>
+            ) : (
+              <ul className="space-y-3 text-sm">
+                {certificates.map((cert) => (
+                  <li key={cert.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--glass-border)] pt-3">
+                    <span>
+                      <span className={`badge ${cert.effective === "ACTIVE" ? "badge-ok" : cert.effective === "REVOKED" ? "badge-bad" : "badge"}`}>
+                        {cert.effective.charAt(0) + cert.effective.slice(1).toLowerCase()}
+                      </span>{" "}
+                      <span className="font-mono text-xs">{cert.serialNumber.slice(0, 16)}...</span>
+                      <span className="muted tabular-nums"> issued {formatDate(cert.issuedAt)}, expires {formatDate(cert.expiresAt)}</span>
+                      {cert.revocationReason && <span className="muted block text-xs">Revoked: {cert.revocationReason}</span>}
+                    </span>
+                    {cert.effective === "ACTIVE" && <CertificateRevokeButton id={cert.id} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <CertificateIssuePanel deviceId={device.id} isActive={device.status === "ACTIVE"} />
 
           <div className="neu p-6">
             <h2 className="mb-4 text-lg font-bold">History</h2>

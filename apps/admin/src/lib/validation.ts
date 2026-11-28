@@ -95,3 +95,24 @@ export const deviceListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
 });
 export type DeviceListQuery = z.infer<typeof deviceListQuerySchema>;
+
+export const issueCertificateSchema = z.object({
+  csrPem: z
+    .string()
+    .trim()
+    .min(40, "Paste the complete certificate signing request.")
+    .max(8000, "That is too long to be a signing request.")
+    .refine((v) => v.includes("BEGIN CERTIFICATE REQUEST") && v.includes("END CERTIFICATE REQUEST"), {
+      message: "Paste the complete certificate signing request, including its BEGIN and END lines.",
+    }),
+});
+
+export const revokeCertificateSchema = z.object({
+  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(255, "Keep the reason under 255 characters."),
+});
+
+export const certificateListQuerySchema = z.object({
+  status: z.enum(["all", "active", "expired", "revoked"]).default("all"),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+});
+export type CertificateListQuery = z.infer<typeof certificateListQuerySchema>;
