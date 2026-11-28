@@ -8,7 +8,7 @@
 // - The CA private key is used in memory only. It is never returned, logged or stored.
 // - Issuing a new certificate for a device revokes its previous one in the same transaction.
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { prisma } from "../lib/prisma";
 import { AppError } from "../lib/errors";
 import { DEVICE_CERT_LIFETIME_DAYS, loadDeviceCa, signDeviceCertificate, x509 } from "../lib/device-ca";
@@ -18,7 +18,8 @@ import { recordAudit } from "./audit-log.service";
 const PAGE_SIZE = 20;
 
 function caDirectory(): string {
-  return join(/*turbopackIgnore: true*/ process.cwd(), process.env.DEVICE_CA_DIR ?? "ca");
+  // resolve() accepts both relative folders and absolute Windows paths such as C:\PollifyCA.
+  return resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.DEVICE_CA_DIR ?? "ca");
 }
 
 /** Expiry is computed from the date, not stored, so the status is always current. */
