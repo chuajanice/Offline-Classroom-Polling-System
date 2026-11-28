@@ -41,3 +41,22 @@ export function parseIdParam(value: string): number {
   }
   return id;
 }
+
+const dateText = z
+  .string()
+  .max(10)
+  .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Use a date like 2026-11-27.")
+  .default("");
+
+export const auditLogQuerySchema = z
+  .object({
+    action: z.string().trim().max(60).regex(/^[A-Z0-9_]*$/, "Invalid event name.").default(""),
+    from: dateText,
+    to: dateText,
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+  })
+  .refine((q) => !q.from || !q.to || q.from <= q.to, {
+    message: "The end date must be on or after the start date.",
+    path: ["to"],
+  });
+export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;

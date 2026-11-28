@@ -23,7 +23,7 @@ const NAV: NavItem[] = [
   { href: "/admin/instructors", label: "Instructors", icon: GraduationCap, ready: true },
   { href: "/admin/devices", label: "Devices", icon: Cpu, ready: false },
   { href: "/admin/certificates", label: "Certificates", icon: ShieldCheck, ready: false },
-  { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock, ready: false },
+  { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock, ready: true },
   { href: "/admin/settings", label: "Settings", icon: Settings, ready: false },
   { href: "/admin/profile", label: "My profile", icon: UserRound, ready: false },
 ];
