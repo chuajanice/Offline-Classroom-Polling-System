@@ -24,8 +24,8 @@ const NAV: NavItem[] = [
   { href: "/admin/devices", label: "Devices", icon: Cpu, ready: true },
   { href: "/admin/certificates", label: "Certificates", icon: ShieldCheck, ready: true },
   { href: "/admin/audit-logs", label: "Audit logs", icon: FileClock, ready: true },
-  { href: "/admin/settings", label: "Settings", icon: Settings, ready: false },
-  { href: "/admin/profile", label: "My profile", icon: UserRound, ready: false },
+  { href: "/admin/settings", label: "Settings", icon: Settings, ready: true },
+  { href: "/admin/profile", label: "My profile", icon: UserRound, ready: true },
 ];
 
 export function AdminSidebar({ adminName }: { adminName: string }) {

@@ -116,3 +116,17 @@ export const certificateListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
 });
 export type CertificateListQuery = z.infer<typeof certificateListQuerySchema>;
+
+export const profileNameSchema = z.object({
+  fullName: z.string().trim().min(2, "Enter your full name.").max(120, "Keep your name under 120 characters."),
+});
+
+export const adminPasswordChangeSchema = z.object({
+  currentPassword: z.string().min(1, "Enter your current password.").max(1024),
+  newPassword: z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters."),
+});
+
+export const generalSettingsSchema = z.object({
+  systemName: z.string().trim().min(2, "Enter a system name of at least 2 characters.").max(80),
+  institutionName: z.string().trim().max(120, "Keep the institution name under 120 characters.").default(""),
+});

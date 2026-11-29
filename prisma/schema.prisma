@@ -338,6 +338,7 @@ model SystemAdministrator {
   registeredDevices RegisteredDevice[]
   issuedCertificates DeviceCertificate[]
   enrollmentCodes   DeviceEnrollmentCode[]
+  settingChanges    SystemSetting[]
 
   @@map("system_administrators")
 }
@@ -476,4 +477,21 @@ model DeviceEnrollmentCode {
   @@index([expiresAt])
   @@index([createdBy])
   @@map("device_enrollment_codes")
+}
+
+// -----------------------------------------------------------------------------
+// General, non-security settings changed by administrators (name, institution).
+// Security policy and cryptographic settings are NOT stored here; they live in code.
+// -----------------------------------------------------------------------------
+model SystemSetting {
+  id        Int                 @id @default(autoincrement())
+  key       String              @unique @db.VarChar(60)
+  value     String              @db.VarChar(255)
+  updatedBy Int                 @map("updated_by")
+  updatedAt DateTime            @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  updater SystemAdministrator @relation(fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([updatedBy])
+  @@map("system_settings")
 }
