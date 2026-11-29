@@ -267,3 +267,29 @@ tbody tr:hover {
     transition: none;
   }
 }
+
+/* Sidebar navigation: a soft glow on hover, and a glowing glass pill for the current page. */
+aside[aria-label="Administrator navigation"] nav a {
+  transition: background 220ms var(--ease), box-shadow 220ms var(--ease), color 220ms var(--ease);
+}
+aside[aria-label="Administrator navigation"] nav a:not([aria-current="page"]):hover {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 0 18px rgba(255, 190, 140, 0.16);
+}
+.glass-pill {
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 24px rgba(255, 190, 140, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+@media (prefers-color-scheme: light) {
+  .glass-pill {
+    background: rgba(255, 255, 255, 0.7);
+    border-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 22px rgba(214, 150, 100, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  aside[aria-label="Administrator navigation"] nav a {
+    transition: none;
+  }
+}
