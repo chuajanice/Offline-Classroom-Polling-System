@@ -7,38 +7,39 @@
  */
 :root {
   color-scheme: light;
-  --bg: #e6ebf2;
-  --surface: #e6ebf2;
-  --text: #1f2937;
-  --text-muted: #5b6678;
-  --accent: #5b6cff;
+  --bg: #eceef2;
+  --surface: #eceef2;
+  --text: #111214;
+  --text-muted: #5d636e;
+  /* Monochrome accent: black on light, white on dark. */
+  --accent: #111214;
   --accent-text: #ffffff;
-  --success: #15803d;
-  --danger: #b91c1c;
-  --warning: #b45309;
+  --success: #166534;
+  --danger: #991b1b;
+  --warning: #92400e;
   --shadow-light: #ffffff;
-  --shadow-dark: #c3cad6;
-  --glass: rgba(255, 255, 255, 0.45);
-  --glass-border: rgba(255, 255, 255, 0.6);
-  --radius-card: 22px;
+  --shadow-dark: #c9ced6;
+  --glass: rgba(255, 255, 255, 0.5);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --radius-card: 20px;
   --radius-control: 14px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #1b1f27;
-    --surface: #1b1f27;
-    --text: #e6e9f0;
-    --text-muted: #9aa3b5;
-    --accent: #8b9bff;
-    --accent-text: #0f1220;
-    --success: #4ade80;
-    --danger: #f87171;
-    --warning: #fbbf24;
-    --shadow-light: #262b35;
-    --shadow-dark: #11141a;
-    --glass: rgba(40, 46, 58, 0.55);
+    --bg: #121316;
+    --surface: #121316;
+    --text: #f3f4f6;
+    --text-muted: #9ca3af;
+    --accent: #f3f4f6;
+    --accent-text: #111214;
+    --success: #86efac;
+    --danger: #fca5a5;
+    --warning: #fcd34d;
+    --shadow-light: #1d1f24;
+    --shadow-dark: #0a0b0d;
+    --glass: rgba(35, 38, 44, 0.55);
     --glass-border: rgba(255, 255, 255, 0.08);
   }
 }
@@ -71,7 +72,7 @@ a {
 .neu {
   background: var(--surface);
   border-radius: var(--radius-card);
-  box-shadow: 9px 9px 18px var(--shadow-dark), -9px -9px 18px var(--shadow-light);
+  box-shadow: 6px 6px 14px var(--shadow-dark), -6px -6px 14px var(--shadow-light);
 }
 
 /* ---- Pressed surface (inputs, active nav) ---- */
@@ -88,7 +89,7 @@ a {
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
-  box-shadow: 0 10px 30px rgba(31, 41, 55, 0.08);
+  box-shadow: 0 8px 28px rgba(17, 18, 20, 0.07);
 }
 
 .btn {
@@ -105,7 +106,7 @@ a {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 6px 6px 12px var(--shadow-dark), -6px -6px 12px var(--shadow-light);
+  box-shadow: 4px 4px 10px var(--shadow-dark), -4px -4px 10px var(--shadow-light);
   transition: box-shadow 160ms ease, transform 160ms ease;
 }
 .btn:hover:not(:disabled) {
