@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PollifyLogo } from "@/components/admin/PollifyLogo";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -49,15 +50,18 @@ export function AdminSidebar({ adminName }: { adminName: string }) {
       aria-label="Administrator navigation"
     >
       <div className="mb-6 flex items-center justify-between gap-2">
-        {!collapsed && <span className="text-lg font-bold">Pollify Admin</span>}
+        <div className="flex min-w-0 items-center gap-3">
+          <PollifyLogo className="h-9 w-9 shrink-0" />
+          {!collapsed && <span className="truncate text-lg font-bold">Pollify Admin</span>}
+        </div>
         <button
           type="button"
           onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
-          className="btn h-10 min-h-0 w-10 p-0"
+          className="btn h-10 min-h-0 w-10 shrink-0 p-0"
         >
-          {collapsed ? <ChevronRight size={18} aria-hidden /> : <ChevronLeft size={18} aria-hidden />}
+          <PollifyLogo className="h-6 w-6" />
         </button>
       </div>
 
