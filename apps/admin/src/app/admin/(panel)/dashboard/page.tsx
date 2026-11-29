@@ -11,9 +11,14 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="space-y-8">
-      <header>
-        <h1 className="text-3xl font-bold">Welcome, {admin.fullName}</h1>
-        <p className="muted mt-2">Overview of instructor accounts and platform health.</p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold">Welcome, {admin.fullName}</h1>
+          <p className="muted mt-2">Overview of instructor accounts and platform health.</p>
+        </div>
+        <p className="muted flex items-center gap-2 text-sm tabular-nums">
+          <Clock size={14} aria-hidden /> Server time {data.serverTime.toLocaleString("en-PH")}
+        </p>
       </header>
 
       <section aria-labelledby="stats-heading" className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
@@ -78,12 +83,6 @@ export default async function AdminDashboardPage() {
                 <dd>
                   <span className="badge badge-ok">Running</span>
                 </dd>
-              </div>
-              <div className="flex items-center justify-between gap-4">
-                <dt className="muted flex items-center gap-1">
-                  <Clock size={14} aria-hidden /> Server time
-                </dt>
-                <dd className="tabular-nums">{data.serverTime.toLocaleString("en-PH")}</dd>
               </div>
             </dl>
           </div>
