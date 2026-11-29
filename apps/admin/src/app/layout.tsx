@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { SilkBackground } from "@/components/background/silk-background";
 
 export const metadata: Metadata = {
   title: "Pollify Admin",
@@ -16,11 +15,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="relative isolate flex min-h-full flex-col">
-        <SilkBackground />
-        {children}
-      </body>
+    <html lang="en">
+      <body>{children}</body>
     </html>
   );
 }

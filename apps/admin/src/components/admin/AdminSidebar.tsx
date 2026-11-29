@@ -64,7 +64,7 @@ export function AdminSidebar({ adminName }: { adminName: string }) {
         {NAV.map(({ href, label, icon: Icon, ready }) => {
           const active = pathname === href;
           const classes = `flex items-center gap-3 rounded-[14px] px-3 py-3 text-sm font-semibold ${
-            active ? "nav-item nav-item-active" : "nav-item"
+            active ? "glass-pill text-[var(--text)]" : "text-[var(--text-muted)] hover:text-[var(--text)]"
           } ${ready ? "" : "opacity-60"}`;
           const content = (
             <>
