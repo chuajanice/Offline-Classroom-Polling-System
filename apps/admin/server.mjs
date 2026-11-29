@@ -3,6 +3,7 @@
 // Every connection is checked against ADMIN_ALLOWED_IPS before Next.js sees it.
 // Addresses that are not on the list receive "403 Forbidden" and nothing else.
 import { createServer } from "node:https";
+import { createServer as createHttpServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import next from "next";
@@ -40,8 +41,9 @@ async function startServer() {
       res.end("Forbidden");
       return;
     }
-    // Overwrite anything the visitor sent: only this value is trusted as the client address.
+    // Overwrite anything the visitor sent: only these values are trusted by the app.
     req.headers["x-pollify-client-ip"] = normalizeRemoteAddress(remote);
+    req.headers["x-pollify-internal"] = "0";
     handle(req, res);
   }).listen(port, hostname, () => {
     console.log("Pollify ADMIN HTTPS server running at:");
@@ -50,7 +52,26 @@ async function startServer() {
   });
 }
 
-startServer().catch((error) => {
+// Loopback-only listener for calls from the classroom app on this computer (enrollment).
+// It serves ONLY /api/internal/ paths and refuses any caller that is not on this computer.
+const internalPort = Number(process.env.ADMIN_INTERNAL_PORT) || 3002;
+function startInternalListener() {
+  createHttpServer((req, res) => {
+    const remote = normalizeRemoteAddress(req.socket.remoteAddress);
+    const local = remote === "127.0.0.1" || remote === "::1";
+    if (!local || !req.url?.startsWith("/api/internal/")) {
+      res.writeHead(404, { "Cache-Control": "no-store" });
+      res.end("Not found");
+      return;
+    }
+    req.headers["x-pollify-internal"] = "1";
+    handle(req, res);
+  }).listen(internalPort, "127.0.0.1", () => {
+    console.log(`  Internal (this computer only): http://127.0.0.1:${internalPort}`);
+  });
+}
+
+startServer().then(startInternalListener).catch((error) => {
   console.error("Failed to start Pollify admin server:", error.message);
   process.exit(1);
 });

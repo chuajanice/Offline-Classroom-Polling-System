@@ -40,6 +40,8 @@ async function startServer() {
   await app.prepare();
 
   createServer(httpsOptions, (req, res) => {
+    // Trusted client address for enrollment throttling: taken from the real connection only.
+    req.headers["x-pollify-client-ip"] = (req.socket.remoteAddress ?? "unknown").replace(/^::ffff:/, "");
     handle(req, res);
   }).listen(port, hostname, () => {
     console.log(`Pollify HTTPS server running at:`);

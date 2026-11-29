@@ -6,6 +6,7 @@ import { parseIdParam } from "@/lib/validation";
 import { getDeviceDetail } from "@/services/device-management.service";
 import { listDeviceCertificates } from "@/services/device-certificate.service";
 import { CertificateIssuePanel } from "@/components/admin/CertificateIssuePanel";
+import { EnrollmentCodePanel } from "@/components/admin/EnrollmentCodePanel";
 import { CertificateRevokeButton } from "@/components/admin/CertificateRevokeButton";
 import { DeviceActions } from "@/components/admin/DeviceActions";
 
@@ -103,6 +104,8 @@ export default async function DeviceDetailPage({ params }: { params: Promise<{ i
               </ul>
             )}
           </div>
+
+          <EnrollmentCodePanel deviceId={device.id} isActive={device.status === "ACTIVE"} />
 
           <CertificateIssuePanel deviceId={device.id} isActive={device.status === "ACTIVE"} />
 

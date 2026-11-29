@@ -337,6 +337,7 @@ model SystemAdministrator {
   sessions          AdministratorSession[]
   registeredDevices RegisteredDevice[]
   issuedCertificates DeviceCertificate[]
+  enrollmentCodes   DeviceEnrollmentCode[]
 
   @@map("system_administrators")
 }
@@ -417,6 +418,7 @@ model RegisteredDevice {
   instructor Instructor?         @relation(fields: [instructorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   registrar  SystemAdministrator @relation(fields: [registeredBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
   certificates DeviceCertificate[]
+  enrollmentCodes DeviceEnrollmentCode[]
 
   @@index([ownerType, status])
   @@index([instructorId])
@@ -451,4 +453,27 @@ model DeviceCertificate {
   @@index([expiresAt])
   @@index([issuedBy])
   @@map("device_certificates")
+}
+
+// -----------------------------------------------------------------------------
+// Phase 8b: one-time enrollment codes. Only a hash of the code is stored.
+// -----------------------------------------------------------------------------
+model DeviceEnrollmentCode {
+  id          Int                 @id @default(autoincrement())
+  deviceId    Int                 @map("device_id")
+  /// SHA-256 (hex) of the normalised code. The code itself is shown once and never stored.
+  codeHash    String              @unique @map("code_hash") @db.Char(64)
+  expiresAt   DateTime            @map("expires_at") @db.DateTime(0)
+  /// Set when the code is used. A used code can never be used again.
+  usedAt      DateTime?           @map("used_at") @db.DateTime(0)
+  createdBy   Int                 @map("created_by")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.DateTime(0)
+
+  device  RegisteredDevice    @relation(fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  creator SystemAdministrator @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([deviceId, usedAt])
+  @@index([expiresAt])
+  @@index([createdBy])
+  @@map("device_enrollment_codes")
 }
