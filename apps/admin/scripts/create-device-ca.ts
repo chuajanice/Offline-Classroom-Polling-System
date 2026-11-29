@@ -1,6 +1,7 @@
 // One-time: creates the device certificate authority on this admin computer.
 //   cd apps\admin ; npm run ca:create
-// The passphrase is typed at a hidden prompt and is never stored. Keep it safe:
+// The passphrase comes from DEVICE_CA_PASSPHRASE in apps\admin\.env, or is typed at a hidden
+// prompt if that setting is empty. Keep it safe:
 // losing it means the CA cannot be unlocked and must be recreated.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -64,24 +65,35 @@ class HiddenPrompt {
 async function main(): Promise<void> {
   const prompt = new HiddenPrompt();
   try {
-    if (!process.stdin.isTTY) {
-      console.error("Run this in an interactive PowerShell window so the passphrase is hidden.");
-      process.exitCode = 1;
-      return;
+    // Preferred: the passphrase already set as DEVICE_CA_PASSPHRASE in apps\admin\.env.
+    // The admin app needs that same value to unlock the CA, so it is read from there.
+    const fromEnv = process.env.DEVICE_CA_PASSPHRASE ?? "";
+    let passphrase: string;
+    if (fromEnv.length >= 16) {
+      passphrase = fromEnv;
+      console.log("Using the passphrase from apps\\admin\\.env.");
+    } else {
+      // Fallback: type it at the prompt (needs an interactive window).
+      if (!process.stdin.isTTY) {
+        console.error("Set DEVICE_CA_PASSPHRASE in apps\\admin\\.env (16+ characters), or run this in an interactive PowerShell window.");
+        process.exitCode = 1;
+        return;
+      }
+      const first = await prompt.ask("Choose a CA passphrase (at least 16 characters): ");
+      if (first.length < 16) {
+        console.error("The passphrase must be at least 16 characters. Nothing was created.");
+        process.exitCode = 1;
+        return;
+      }
+      const second = await prompt.ask("Type the same passphrase again: ");
+      if (second !== first) {
+        console.error("The passphrases do not match. Nothing was created.");
+        process.exitCode = 1;
+        return;
+      }
+      passphrase = first;
     }
-    const first = await prompt.ask("Choose a CA passphrase (at least 16 characters): ");
-    if (first.length < 16) {
-      console.error("The passphrase must be at least 16 characters. Nothing was created.");
-      process.exitCode = 1;
-      return;
-    }
-    const second = await prompt.ask("Type the same passphrase again: ");
-    if (second !== first) {
-      console.error("The passphrases do not match. Nothing was created.");
-      process.exitCode = 1;
-      return;
-    }
-    await createDeviceCa(DIR, first);
+    await createDeviceCa(DIR, passphrase);
     console.log(`Device CA created in ${DIR}`);
     console.log("Make sure apps\\admin\\.env has the same DEVICE_CA_DIR and DEVICE_CA_PASSPHRASE.");
   } finally {
