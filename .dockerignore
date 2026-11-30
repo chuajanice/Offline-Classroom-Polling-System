@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.env*
+docker.env
+certificates
+*.pem
+*.log
+build-output.txt
+pdf-test-output.txt

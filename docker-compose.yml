@@ -1,0 +1,33 @@
+# Starts the whole Pollify system: MySQL 8.4 + the Next.js HTTPS server.
+#   docker compose up -d --build
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    env_file: docker.env
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      # 127.0.0.1 forces a network connection, so this only passes once the
+      # real server (not MySQL's temporary first-start server) is ready.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: docker.env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    volumes:
+      # server.mjs reads certificates/pollify-key.pem and pollify-cert.pem.
+      - ./certificates:/app/certificates:ro
+
+volumes:
+  dbdata:
