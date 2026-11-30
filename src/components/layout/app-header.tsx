@@ -18,7 +18,12 @@ export function AppHeader({ variant }: { variant: "instructor" | "student" }) {
         <div className="flex shrink-0 items-center gap-2">
           <PerformanceModeSelector className="w-32 sm:w-36" />
           <ThemeToggle />
-          {variant === "instructor" && <LogoutButton />}
+          {variant === "instructor" && (
+            // Shown here only on small screens, where the sidebar (and its Log out button) is hidden.
+            <div className="lg:hidden">
+              <LogoutButton />
+            </div>
+          )}
         </div>
       </div>
     </header>
