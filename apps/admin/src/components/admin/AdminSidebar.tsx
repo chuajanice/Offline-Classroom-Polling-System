@@ -54,9 +54,9 @@ export function AdminSidebar({ adminName }: { adminName: string }) {
           onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
-          className="btn h-10 min-h-0 w-10 shrink-0 p-0"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--text)] transition-colors hover:bg-white/5"
         >
-          <Menu size={20} aria-hidden />
+          <Menu size={22} strokeWidth={1.75} aria-hidden />
         </button>
       </div>
 
