@@ -343,6 +343,15 @@ model SystemAdministrator {
   @@map("system_administrators")
 }
 
+/// One-row database-level guard for first-administrator bootstrap.
+/// id is always 1, so creating this row atomically closes public registration.
+model AdministratorBootstrap {
+  id        Int      @id @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@map("administrator_bootstrap")
+}
+
 /// Server-side administrator session. Only the SHA-256 hash of the cookie
 /// token is stored. ON DELETE CASCADE: sessions are ephemeral, not history.
 model AdministratorSession {

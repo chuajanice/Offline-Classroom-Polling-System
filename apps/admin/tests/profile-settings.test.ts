@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminPasswordChangeSchema, generalSettingsSchema, profileNameSchema } from "../src/lib/validation";
+import { adminPasswordChangeSchema, adminRegisterSchema, generalSettingsSchema, profileNameSchema } from "../src/lib/validation";
 import { SECURITY_POLICY } from "../src/lib/security-policy";
 
 test("a new administrator password needs at least 12 characters", () => {
@@ -15,6 +15,25 @@ test("the current password is required to change the password", () => {
 test("the name is trimmed and must be at least two characters", () => {
   assert.equal(profileNameSchema.parse({ fullName: "  System Administrator  " }).fullName, "System Administrator");
   assert.throws(() => profileNameSchema.parse({ fullName: " A " }));
+});
+
+test("first administrator registration requires 12-character matching passwords", () => {
+  const valid = adminRegisterSchema.parse({
+    fullName: "  System   Administrator ",
+    email: "  Admin@Pollify.Local ",
+    password: "long-enough-password",
+    confirmPassword: "long-enough-password",
+  });
+  assert.equal(valid.fullName, "System Administrator");
+  assert.equal(valid.email, "admin@pollify.local");
+  assert.throws(() =>
+    adminRegisterSchema.parse({
+      fullName: "System Administrator",
+      email: "admin@pollify.local",
+      password: "long-enough-password",
+      confirmPassword: "different-password",
+    }),
+  );
 });
 
 test("general settings require a system name and default the institution name", () => {

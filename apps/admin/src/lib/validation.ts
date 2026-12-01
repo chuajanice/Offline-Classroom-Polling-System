@@ -7,6 +7,29 @@ export const adminLoginSchema = z.object({
   password: z.string().min(1, "Enter your password.").max(1024),
 });
 
+export const adminRegisterSchema = z
+  .object({
+    fullName: z
+      .string()
+      .trim()
+      .min(2, "Enter your full name.")
+      .max(120, "Keep your name under 120 characters.")
+      .transform((value) => value.replace(/\s+/g, " ")),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Enter your email address.")
+      .max(150)
+      .email("Enter a valid email address.")
+      .transform((value) => value.toLowerCase()),
+    password: z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters."),
+    confirmPassword: z.string(),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
+
 /** Parses input and throws a 400 AppError with per-field messages on failure. */
 export function parseOrThrow<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   const result = schema.safeParse(input);

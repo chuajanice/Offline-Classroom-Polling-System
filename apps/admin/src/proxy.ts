@@ -13,7 +13,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/admin/dashboard", request.url));
   }
 
-  const isPanelPage = pathname.startsWith("/admin/") && pathname !== "/admin/login";
+  const isPanelPage =
+    pathname.startsWith("/admin/") &&
+    pathname !== "/admin/login" &&
+    pathname !== "/admin/register";
   if (isPanelPage && !request.cookies.get(ADMIN_COOKIE)) {
     return NextResponse.redirect(new URL("/admin/login", request.url));
   }

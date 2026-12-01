@@ -2,8 +2,9 @@
 // Framework-free: no cookies, no Next.js, no HTTP.
 import { prisma } from "../lib/prisma";
 import { AppError } from "../lib/errors";
-import { getDummyHash, verifyPassword } from "../lib/auth";
+import { getDummyHash, hashPassword, verifyPassword } from "../lib/auth";
 import { normalizeAdminEmail } from "../lib/normalize";
+import { isUniqueViolation } from "../lib/errors";
 import {
   ADMIN_LAST_USED_REFRESH_MS,
   isIdleExpired,
@@ -14,6 +15,52 @@ import {
 
 export type AdminPublic = { id: number; fullName: string; email: string; mustChangePassword: boolean };
 const publicSelect = { id: true, fullName: true, email: true, mustChangePassword: true } as const;
+
+export async function hasAnyAdmin(): Promise<boolean> {
+  return (await prisma.systemAdministrator.count()) > 0;
+}
+
+/** Creates the sole bootstrap administrator. Registration is closed after the first account exists. */
+export async function registerFirstAdmin(input: {
+  fullName: string;
+  email: string;
+  password: string;
+}): Promise<AdminPublic> {
+  const email = normalizeAdminEmail(input.email);
+  const passwordHash = await hashPassword(input.password);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const existingGuard = await tx.administratorBootstrap.findUnique({ where: { id: 1 } });
+      if (existingGuard) {
+        throw new AppError(403, "REGISTRATION_CLOSED", "Administrator registration is closed.");
+      }
+
+      // Existing installations may have a seeded administrator but no guard yet.
+      // In that case, create the guard and close registration.
+      if ((await tx.systemAdministrator.count()) > 0) {
+        await tx.administratorBootstrap.create({ data: { id: 1 } });
+        throw new AppError(403, "REGISTRATION_CLOSED", "Administrator registration is closed.");
+      }
+
+      await tx.administratorBootstrap.create({ data: { id: 1 } });
+      return tx.systemAdministrator.create({
+        data: {
+          fullName: input.fullName,
+          email,
+          passwordHash,
+          isActive: true,
+          mustChangePassword: false,
+        },
+        select: publicSelect,
+      });
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AppError(409, "REGISTRATION_CLOSED", "An administrator account already exists.");
+    }
+    throw error;
+  }
+}
 
 /**
  * Verifies administrator credentials. The password is checked BEFORE the
