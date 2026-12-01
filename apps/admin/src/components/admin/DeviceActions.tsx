@@ -41,7 +41,7 @@ export function DeviceActions({ id, label, isActive }: Props) {
   }
 
   return (
-    <aside className="glass space-y-6 p-6" aria-label="Device actions">
+    <aside className="glass self-start space-y-4 p-5" aria-label="Device actions">
       <h2 className="text-lg font-bold">Actions</h2>
 
       {message && (
