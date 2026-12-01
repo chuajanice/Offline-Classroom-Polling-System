@@ -14,7 +14,7 @@ import {
   isHttpsRequest,
   sessionCookieOptions,
 } from "./security";
-import { getInstructorBySessionToken, type PublicInstructor } from "../services/auth.service";
+import { getSessionStateByToken, type PublicInstructor, type SessionState } from "../services/auth.service";
 
 export function setSessionCookie(response: NextResponse, request: Request, token: string, expiresAt: Date): void {
   const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000));
@@ -38,21 +38,40 @@ export async function readSessionToken(): Promise<string | undefined> {
   return (await cookies()).get(SESSION_COOKIE_NAME)?.value;
 }
 
-/** The logged-in instructor, or null. Memoised per request so layout + page share one lookup. */
-export const getCurrentInstructor = cache(async (): Promise<PublicInstructor | null> => {
-  return getInstructorBySessionToken(await readSessionToken());
+/** The signed-in session and whether a password change is still required. Memoised per request. */
+export const getCurrentSession = cache(async (): Promise<SessionState | null> => {
+  return getSessionStateByToken(await readSessionToken());
 });
 
-/** For pages and layouts: send visitors without a valid session to the login page. */
+/** The logged-in instructor's identity, or null. Use requireInstructor() to protect a page. */
+export const getCurrentInstructor = cache(async (): Promise<PublicInstructor | null> => {
+  return (await getCurrentSession())?.instructor ?? null;
+});
+
+/**
+ * For pages: signed-in instructors who have finished any required password
+ * change. Signed out -> /login. Change still required -> /change-password.
+ */
 export async function requireInstructor(): Promise<PublicInstructor> {
-  const instructor = await getCurrentInstructor();
-  if (!instructor) redirect("/login");
-  return instructor;
+  const session = await getCurrentSession();
+  if (!session) redirect("/login");
+  if (session.mustChangePassword) redirect("/change-password");
+  return session.instructor;
 }
 
-/** For API routes: respond 401 instead of redirecting. */
+/**
+ * For API routes: 401 when signed out, 403 when a password change is still
+ * required. Every protected API route uses this, so no route can skip the rule.
+ */
 export async function requireInstructorApi(): Promise<PublicInstructor> {
-  const instructor = await getCurrentInstructor();
-  if (!instructor) throw new AppError(401, "UNAUTHENTICATED", "You must be logged in to do this.");
-  return instructor;
+  const session = await getCurrentSession();
+  if (!session) throw new AppError(401, "UNAUTHENTICATED", "You must be logged in to do this.");
+  if (session.mustChangePassword) {
+    throw new AppError(
+      403,
+      "PASSWORD_CHANGE_REQUIRED",
+      "You must change your temporary password before continuing.",
+    );
+  }
+  return session.instructor;
 }

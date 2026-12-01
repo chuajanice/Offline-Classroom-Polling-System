@@ -29,22 +29,23 @@ This guide helps a teammate run Pollify on a Windows laptop with Docker Engine i
 
 ## 1. Overview
 
-Docker Compose starts two services:
+Docker Compose starts three services:
 
 | Service | Purpose |
 | --- | --- |
-| `app` | Pollify, served over HTTPS by the Next.js server on port 3000. |
+| `app` | Classroom app served over HTTPS on port 3000 by default. Applies the shared database migrations. |
+| `admin` | Administrator console served over HTTPS on the Docker host at `https://localhost:3001` by default. |
 | `db` | MySQL 8.4, with its data kept in the `dbdata` Docker volume. |
 
-The Compose port mapping is `3000:3000`. Start and manage the setup with `python3 docker.py <command>` from the repository root in Ubuntu (WSL).
+By default, Compose publishes port 3000 for the classroom and binds port 3001 to the Docker host’s loopback for the administrator. Start and manage the setup with `python3 docker.py <command>` from the repository root in Ubuntu (WSL).
 
 | File | What it does |
 | --- | --- |
-| `Dockerfile` | Builds the app image, generates the Prisma client, and builds Next.js. |
-| `docker-compose.yml` | Defines `app` and `db`, loads `docker.env`, publishes port 3000, and mounts certificates read-only. |
+| `Dockerfile` | Builds the classroom and admin images from the shared Prisma schema. |
+| `docker-compose.yml` | Runs both apps with MySQL and mounts the HTTPS certificates read-only. |
 | `.dockerignore` | Keeps local dependencies, env files, certificates, and other files out of the image build context. |
 | `docker.env.example` | Safe template of the settings the containers need. Copy it to `docker.env` and set your own values. |
-| `docker.env` | Local settings passed to both services. It is ignored by Git; do not share or commit it. |
+| `docker.env` | Local Compose settings. Keep it private and out of Git. |
 | `docker/entrypoint.sh` | Runs `npx prisma migrate deploy`, then starts `server.mjs`. |
 | `docker.py` | Checks prerequisites and runs Compose commands. Its `doctor` command checks the LAN configuration. |
 
@@ -119,7 +120,7 @@ Keeping the repository in Ubuntu's Linux home directory generally makes builds f
 ```bash
 mkdir -p ~/projects
 cd ~/projects
-git clone "<REPO_URL>" Pollify
+git clone --branch combined "<REPO_URL>" Pollify
 cd Pollify
 ```
 
@@ -143,12 +144,14 @@ The variables are:
 | `MYSQL_USER` | Database account used by Pollify. |
 | `MYSQL_PASSWORD` | Password for the Pollify database account. |
 | `DATABASE_URL` | Prisma connection URL. Its username, password, and database name must match the corresponding MySQL variables; use `db` as the host inside Compose. |
-| `PORT` | HTTPS port used by the app inside the container. The current Compose mapping is `3000:3000`, so keep the app's container port aligned with that mapping. |
+| `APP_PORT`, `ADMIN_PORT` | HTTPS ports on the Docker host. The defaults are 3000 for the classroom and 3001 for the admin console. |
+| `ENROLLMENT_SHARED_SECRET` | Random 32-character minimum secret used by both apps for private enrollment requests. |
+| `DEVICE_CA_PASSPHRASE` | Separate random passphrase of at least 16 characters used to encrypt the device signing key. |
 | `LAN_IP` | The laptop's Wi-Fi IPv4 address. Find it with `ipconfig` in Windows PowerShell; use the IPv4 address under the Wi-Fi adapter. The app uses it in the startup message, and the manual certificate must include it. It does not set the server's bind address. |
 
-Use placeholders in examples or shared notes, never actual passwords or values copied from someone's `docker.env`.
+Generate each secret separately with `openssl rand -hex 32`. Keep long-term backups of the CA passphrase and `device-ca` volume together in protected storage.
 
-### 3.3 Create the HTTPS certificate on Windows
+### 3.3 Create the HTTPS certificates
 
 The certificate and private key must be named `pollify-cert.pem` and `pollify-key.pem` in the repository's `certificates/` folder. Create that folder first if it is absent.
 
@@ -185,6 +188,14 @@ mkcert -cert-file "certificates\pollify-cert.pem" -key-file "certificates\pollif
 
 Replace `<LAN_IP>` with the Wi-Fi IPv4 address from `docker.env`. If you have not already run `mkcert -install` on Windows, run it once before generating the certificate. The mkcert command must run from the project folder so the relative paths point to `certificates/`.
 
+Create a second HTTPS certificate for the admin console, using the same mkcert installation. In PowerShell at the repository root:
+
+```powershell
+mkcert -cert-file "certificates\pollify-admin-cert.pem" -key-file "certificates\pollify-admin-key.pem" localhost 127.0.0.1
+```
+
+If the repository lives inside WSL, prefix those paths with `$Repo\` as above. The admin HTTPS certificate is separate from the device CA used to sign enrollment certificates.
+
 ### 3.4 Start Docker and Pollify
 
 **Run in Ubuntu (WSL):**
@@ -199,7 +210,21 @@ sudo service docker start
 python3 docker.py up
 ```
 
-Success looks like: the `db` service is **Healthy** and the `app` service is **Started**.
+The direct Compose command is equivalent:
+
+```bash
+docker compose --env-file docker.env up -d --build
+docker compose --env-file docker.env ps
+```
+
+MySQL and the classroom app should become healthy, and the admin service should be running. Initialize the admin account and device CA once:
+
+```bash
+docker compose --env-file docker.env exec admin npm run seed:admin
+docker compose --env-file docker.env exec admin npm run ca:create
+```
+
+Sign in at `https://localhost:3001/admin/login` as `admin@pollify.local` with the password you entered. If Docker proxies the local connection from another IPv4 address and returns 403, inspect `docker compose --env-file docker.env logs admin` and add the trusted local proxy address to `ADMIN_ALLOWED_IPS`. For a remote Linux installation, reach the console over an SSH tunnel such as `ssh -L 3001:127.0.0.1:3001 user@server` and open the same localhost URL.
 
 **Run in Ubuntu (WSL), from the repository root:**
 
@@ -231,7 +256,7 @@ Run these commands from the repository root in Ubuntu (WSL):
 | `python3 docker.py logs` | Follows the container logs. Press Ctrl+C to stop following. |
 | `python3 docker.py status` | Shows the Compose service status. |
 | `python3 docker.py migrate` | Runs `npx prisma migrate deploy` in the `app` container. |
-| `python3 docker.py reset` | Prompts for the exact word `YES`, then runs `docker compose down -v`. **This deletes the database volume and its data.** |
+| `python3 docker.py reset` | Prompts for the exact word `YES`, then runs `docker compose down -v`. **This deletes the database, device CA, and audit export volumes.** |
 | `python3 docker.py doctor` | Runs read-only LAN, WSL, container-status, and certificate checks. |
 
 **Run in Ubuntu (WSL):**
@@ -387,14 +412,13 @@ The Windows WSL, mirrored networking, and Windows firewall instructions do not a
 
 1. Install Docker Engine and the Docker Compose plugin on the server.
 2. Copy `docker.env.example` to `docker.env`; set the server's fixed LAN IP and unique passwords. Keep `DATABASE_URL` consistent with the MySQL settings.
-3. Create a certificate whose SAN includes that fixed IP, and place the matching `pollify-cert.pem` and `pollify-key.pem` in `certificates/`.
+3. Generate both HTTPS certificate pairs as in [Section 3.3](#33-create-the-https-certificates). Include the fixed LAN IP in the classroom certificate.
 4. Start Pollify from the repository root.
-5. Allow inbound TCP port 3000 through the server firewall.
+5. Initialize the administrator and device CA as in [Section 3.4](#34-start-docker-and-pollify). Allow inbound TCP port 3000 through the server firewall.
 
 **Run in Ubuntu/Linux on the server:**
 
 ```bash
-cp docker.env.example docker.env
 python3 docker.py up
 sudo ufw allow 3000/tcp
 ```
@@ -407,7 +431,7 @@ Run `python3 docker.py doctor` in Ubuntu (WSL). It is read-only: it does not sta
 
 - **LAN_IP valid:** `LAN_IP` in `docker.env` parses as an IPv4 address. If invalid or missing, the LAN connection and SAN checks are skipped.
 - **WSL detected:** the command found a Microsoft/WSL marker in `/proc/version`. The note explains that the app may be reachable only through WSL's IP unless mirrored networking or port forwarding is configured.
-- **Configured LAN address / Localhost:** each TCP check uses the `PORT` value from `docker.env`, or 3000 if `PORT` is absent. “Reachable” means the TCP connection succeeded from Ubuntu; it does not prove that another Wi-Fi device can reach the laptop.
+- **Configured LAN address / Localhost:** each TCP check uses the `APP_PORT` value from `docker.env`, or 3000 if `PORT` is absent. “Reachable” means the TCP connection succeeded from Ubuntu; it does not prove that another Wi-Fi device can reach the laptop.
 - **Container status:** `docker compose ps` shows the current Compose services when Docker and Compose are available. If either is missing, the command prints a skip message and continues its other checks.
 - **Certificate SAN:** when OpenSSL is available, `doctor` checks whether `pollify-cert.pem` lists `LAN_IP` as an IP SAN. A warning means the certificate needs to be regenerated with that address. If OpenSSL or the certificate is unavailable, the check is skipped or reported as incomplete.
 

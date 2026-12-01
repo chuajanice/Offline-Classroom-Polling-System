@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+/*
+ * Pollify Admin - refined glass and soft-relief design.
+ * Layout and component positions are unchanged. Only surfaces, depth, type and motion are tuned.
+ * Dark by default (warm, blurred backdrop); a warm light palette applies when the system asks for light.
+ */
+:root {
+  color-scheme: dark;
+  --bg: #17120e;
+  --page:
+    radial-gradient(1100px 760px at 10% 6%, rgba(138, 102, 74, 0.5) 0%, transparent 60%),
+    radial-gradient(900px 680px at 92% 94%, rgba(92, 64, 44, 0.42) 0%, transparent 58%),
+    linear-gradient(160deg, #2a2019 0%, #17120e 55%, #100c09 100%);
+  --text: #f5eee7;
+  --text-muted: rgba(245, 238, 231, 0.58);
+  --text-subtle: rgba(245, 238, 231, 0.38);
+  --accent: #f5eee7;
+  --accent-text: #1c140e;
+  --success: #a8e0b6;
+  --danger: #f2b3aa;
+  --warning: #f0cf8c;
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-strong: rgba(255, 255, 255, 0.10);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-highlight: rgba(255, 255, 255, 0.10);
+  --inset: rgba(0, 0, 0, 0.20);
+  --shadow-raised:
+    inset 0 1px 0 var(--glass-highlight),
+    14px 16px 34px rgba(0, 0, 0, 0.38),
+    -6px -6px 18px rgba(255, 255, 255, 0.025);
+  --shadow-soft:
+    inset 0 1px 0 var(--glass-highlight),
+    0 18px 44px rgba(0, 0, 0, 0.32);
+  --shadow-pressed:
+    inset 4px 4px 10px rgba(0, 0, 0, 0.35),
+    inset -3px -3px 8px rgba(255, 255, 255, 0.03);
+  --radius-card: 24px;
+  --radius-control: 14px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #efe7de;
+    --page:
+      radial-gradient(1100px 760px at 10% 6%, rgba(216, 188, 158, 0.65) 0%, transparent 60%),
+      radial-gradient(900px 680px at 92% 94%, rgba(190, 150, 116, 0.42) 0%, transparent 58%),
+      linear-gradient(160deg, #f6efe7 0%, #ebdccb 55%, #dcc7af 100%);
+    --text: #2a1f18;
+    --text-muted: rgba(42, 31, 24, 0.6);
+    --text-subtle: rgba(42, 31, 24, 0.40);
+    --accent: #2a1f18;
+    --accent-text: #fbf6f0;
+    --success: #1d6b3a;
+    --danger: #9b2c2c;
+    --warning: #8a4b10;
+    --glass: rgba(255, 255, 255, 0.42);
+    --glass-strong: rgba(255, 255, 255, 0.60);
+    --glass-border: rgba(255, 255, 255, 0.72);
+    --glass-highlight: rgba(255, 255, 255, 0.9);
+    --inset: rgba(255, 255, 255, 0.38);
+    --shadow-raised:
+      inset 0 1px 0 var(--glass-highlight),
+      12px 14px 30px rgba(120, 88, 58, 0.16),
+      -6px -6px 16px rgba(255, 255, 255, 0.7);
+    --shadow-soft:
+      inset 0 1px 0 var(--glass-highlight),
+      0 18px 44px rgba(120, 88, 58, 0.14);
+    --shadow-pressed:
+      inset 3px 3px 8px rgba(120, 88, 58, 0.16),
+      inset -2px -2px 6px rgba(255, 255, 255, 0.7);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  background-image: var(--page);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  letter-spacing: 0.005em;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+h2 {
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--text-muted);
+  outline-offset: 3px;
+}
+
+/* Raised glass card: panels, tables and forms. */
+.neu {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-raised);
+}
+
+/* Pressed surface: active navigation item, code boxes, icon tiles. */
+.neu-inset {
+  background: var(--inset);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-pressed);
+}
+
+/* Frosted panel: sidebar and overlays. */
+.glass {
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(32px) saturate(160%);
+  backdrop-filter: blur(32px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.35rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.925rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 220ms var(--ease), transform 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+.btn:hover:not(:disabled) {
+  background: var(--glass-strong);
+  transform: translateY(-1px);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+  box-shadow: var(--shadow-pressed);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: linear-gradient(180deg, #fbf6f0 0%, #efe6dc 100%);
+  border-color: transparent;
+  color: var(--accent-text);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #f4ece3 100%);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+
+.input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 1rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-control);
+  background: var(--inset);
+  box-shadow: var(--shadow-pressed);
+  color: var(--text);
+  font: inherit;
+  transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--text-muted);
+}
+.input::placeholder {
+  color: var(--text-subtle);
+}
+
+.field-error {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.alert {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-control);
+  padding: 0.75rem 1rem;
+  font-size: 0.9rem;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.65rem;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  background: var(--glass);
+  color: var(--text-muted);
+}
+.badge-ok {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+.badge-bad {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+/* Quiet row separation and hover in data tables. */
+tbody tr {
+  transition: background 200ms var(--ease);
+}
+tbody tr:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  tbody tr,
+  .input {
+    transition: none;
+  }
+}
+
+/* Sidebar navigation: a soft glow on hover, and a glowing glass pill for the current page. */
+aside[aria-label="Administrator navigation"] nav a {
+  transition: background 220ms var(--ease), box-shadow 220ms var(--ease), color 220ms var(--ease);
+}
+aside[aria-label="Administrator navigation"] nav a:not([aria-current="page"]):hover {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 0 18px rgba(255, 190, 140, 0.16);
+}
+.glass-pill {
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 24px rgba(255, 190, 140, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+@media (prefers-color-scheme: light) {
+  .glass-pill {
+    background: rgba(255, 255, 255, 0.7);
+    border-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 22px rgba(214, 150, 100, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  aside[aria-label="Administrator navigation"] nav a {
+    transition: none;
+  }
+}

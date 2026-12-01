@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { LogoutButton } from "@/components/layout/logout-button";
 import { cn } from "@/lib/utils";
 import { NAV_ITEMS, isActivePath } from "@/components/layout/nav-items";
 
@@ -39,9 +40,14 @@ export function AppSidebar({ fullName, email }: { fullName: string; email: strin
         })}
       </nav>
 
-      <div className="mt-auto rounded-lg border border-border p-3">
-        <p className="truncate text-sm font-medium">{fullName}</p>
-        <p className="truncate text-xs text-muted-foreground">{email}</p>
+      <div className="mt-auto flex flex-col gap-2">
+        <div className="rounded-lg border border-border p-3">
+          <p className="truncate text-sm font-medium">{fullName}</p>
+          <p className="truncate text-xs text-muted-foreground">{email}</p>
+        </div>
+        <div className="w-full [&_button]:w-full">
+          <LogoutButton />
+        </div>
       </div>
     </aside>
   );

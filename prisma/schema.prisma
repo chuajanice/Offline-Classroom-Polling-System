@@ -20,6 +20,13 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+// Administrator application (apps/admin) gets its own generated client from the
+// SAME schema, so there is one set of tables and migrations but two separate apps.
+generator adminClient {
+  provider = "prisma-client"
+  output   = "../apps/admin/src/generated/prisma"
+}
+
 datasource db {
   provider = "mysql"
 }
@@ -42,9 +49,18 @@ model Instructor {
   passwordHash String   @map("password_hash") @db.VarChar(255)
   createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
 
+  // ---- Administrator module (additive; see the add_administrator_module migration) ----
+  /// false = deactivated by an administrator. Existing instructors default to active.
+  isActive           Boolean   @default(true) @map("is_active")
+  /// true = must set a new password at next login (after an administrator reset).
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  /// Last successful instructor login. NULL until the first login.
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(0)
+
   classrooms           Classroom[]
   retakeAuthorizations RetakeAuthorization[]
   sessions             InstructorSession[]
+  registeredDevices    RegisteredDevice[]
 
   @@map("instructors")
 }
@@ -297,3 +313,185 @@ model AttemptStart {
   @@map("attempt_starts")
 }
 
+// -----------------------------------------------------------------------------
+// Administrator module (Phase 2)
+//
+// Separate from instructors on purpose: administrators have their own table,
+// their own sessions and their own cookie. Administrator sessions never
+// authenticate an instructor, and instructor sessions never authenticate an
+// administrator.
+// -----------------------------------------------------------------------------
+model SystemAdministrator {
+  id                 Int       @id @default(autoincrement())
+  fullName           String    @map("full_name") @db.VarChar(120)
+  /// Stored trimmed + lower-cased by the service layer.
+  email              String    @unique @db.VarChar(150)
+  /// Argon2id hash. Never a plaintext password.
+  passwordHash       String    @map("password_hash") @db.VarChar(255)
+  isActive           Boolean   @default(true) @map("is_active")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(0)
+
+  sessions          AdministratorSession[]
+  registeredDevices RegisteredDevice[]
+  issuedCertificates DeviceCertificate[]
+  enrollmentCodes   DeviceEnrollmentCode[]
+  settingChanges    SystemSetting[]
+
+  @@map("system_administrators")
+}
+
+/// Server-side administrator session. Only the SHA-256 hash of the cookie
+/// token is stored. ON DELETE CASCADE: sessions are ephemeral, not history.
+model AdministratorSession {
+  id              Int      @id @default(autoincrement())
+  administratorId Int      @map("administrator_id")
+  /// SHA-256 (hex) of the random token held in the HttpOnly admin cookie.
+  tokenHash       String   @unique @map("token_hash") @db.Char(64)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  lastUsedAt      DateTime @default(now()) @map("last_used_at") @db.DateTime(0)
+  expiresAt       DateTime @map("expires_at") @db.DateTime(0)
+
+  administrator SystemAdministrator @relation(fields: [administratorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([administratorId])
+  @@index([expiresAt])
+  @@map("administrator_sessions")
+}
+
+/// Append-only record of important actions. Audit rows are never edited or
+/// deleted by the application. actorId has no foreign key on purpose: failed
+/// logins for unknown e-mails have no actor, and history must survive changes.
+/// metadata must never contain passwords, session tokens, private keys or
+/// other secrets.
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  actorId      Int?     @map("actor_id")
+  /// "SYSTEM_ADMIN", "INSTRUCTOR", "STUDENT" or "ANONYMOUS".
+  actorRole    String   @map("actor_role") @db.VarChar(20)
+  /// For example "LOGIN_FAILED", "INSTRUCTOR_DEACTIVATED".
+  action       String   @db.VarChar(60)
+  resourceType String?  @map("resource_type") @db.VarChar(60)
+  resourceId   String?  @map("resource_id") @db.VarChar(60)
+  description  String   @db.VarChar(255)
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// -----------------------------------------------------------------------------
+// Phase 7: device registry (administrator-managed).
+//
+// Records which student and instructor devices are registered. Certificates for
+// these devices are issued in Phase 8. Students still have no accounts: a student
+// device is identified only by the school student number the administrator
+// verified in person.
+// -----------------------------------------------------------------------------
+model RegisteredDevice {
+  id               Int       @id @default(autoincrement())
+  /// Random identifier generated by the system at registration. Not a secret.
+  deviceIdentifier String    @unique @map("device_identifier") @db.VarChar(64)
+  /// Label chosen by the administrator, for example "Lab PC 3".
+  label            String    @db.VarChar(120)
+  /// "STUDENT" or "INSTRUCTOR". Checked by the service layer.
+  ownerType        String    @map("owner_type") @db.VarChar(10)
+  /// Owning instructor (INSTRUCTOR devices only).
+  instructorId     Int?      @map("instructor_id")
+  /// School student number (STUDENT devices only). Never a name.
+  studentReference String?   @map("student_reference") @db.VarChar(40)
+  /// "ACTIVE" or "INACTIVE".
+  status           String    @default("ACTIVE") @db.VarChar(10)
+  /// When an administrator confirmed the owner's school ID in person.
+  verifiedAt       DateTime  @map("verified_at") @db.DateTime(0)
+  /// Administrator who confirmed the identity. No foreign key, so history survives.
+  verifiedBy       Int       @map("verified_by")
+  registeredBy     Int       @map("registered_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  instructor Instructor?         @relation(fields: [instructorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  registrar  SystemAdministrator @relation(fields: [registeredBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  certificates DeviceCertificate[]
+  enrollmentCodes DeviceEnrollmentCode[]
+
+  @@index([ownerType, status])
+  @@index([instructorId])
+  @@index([studentReference])
+  @@index([registeredBy])
+  @@map("registered_devices")
+}
+
+// -----------------------------------------------------------------------------
+// Phase 8: device certificates issued by the device CA on the admin computer.
+// The CA private key is never stored here. Only the public certificate metadata is.
+// -----------------------------------------------------------------------------
+model DeviceCertificate {
+  id               Int       @id @default(autoincrement())
+  deviceId         Int       @map("device_id")
+  /// Hex serial number, unique across this CA.
+  serialNumber     String    @unique @map("serial_number") @db.VarChar(64)
+  subject          String    @db.VarChar(255)
+  issuedAt         DateTime  @map("issued_at") @db.DateTime(0)
+  expiresAt        DateTime  @map("expires_at") @db.DateTime(0)
+  /// "ACTIVE" or "REVOKED". Expiry is computed from expires_at, not stored.
+  status           String    @default("ACTIVE") @db.VarChar(12)
+  revokedAt        DateTime? @map("revoked_at") @db.DateTime(0)
+  revocationReason String?   @map("revocation_reason") @db.VarChar(255)
+  issuedBy         Int       @map("issued_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+
+  device   RegisteredDevice    @relation(fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  issuer   SystemAdministrator @relation(fields: [issuedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([deviceId, status])
+  @@index([expiresAt])
+  @@index([issuedBy])
+  @@map("device_certificates")
+}
+
+// -----------------------------------------------------------------------------
+// Phase 8b: one-time enrollment codes. Only a hash of the code is stored.
+// -----------------------------------------------------------------------------
+model DeviceEnrollmentCode {
+  id          Int                 @id @default(autoincrement())
+  deviceId    Int                 @map("device_id")
+  /// SHA-256 (hex) of the normalised code. The code itself is shown once and never stored.
+  codeHash    String              @unique @map("code_hash") @db.Char(64)
+  expiresAt   DateTime            @map("expires_at") @db.DateTime(0)
+  /// Set when the code is used. A used code can never be used again.
+  usedAt      DateTime?           @map("used_at") @db.DateTime(0)
+  createdBy   Int                 @map("created_by")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.DateTime(0)
+
+  device  RegisteredDevice    @relation(fields: [deviceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  creator SystemAdministrator @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([deviceId, usedAt])
+  @@index([expiresAt])
+  @@index([createdBy])
+  @@map("device_enrollment_codes")
+}
+
+// -----------------------------------------------------------------------------
+// General, non-security settings changed by administrators (name, institution).
+// Security policy and cryptographic settings are NOT stored here; they live in code.
+// -----------------------------------------------------------------------------
+model SystemSetting {
+  id        Int                 @id @default(autoincrement())
+  key       String              @unique @db.VarChar(60)
+  value     String              @db.VarChar(255)
+  updatedBy Int                 @map("updated_by")
+  updatedAt DateTime            @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  updater SystemAdministrator @relation(fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([updatedBy])
+  @@map("system_settings")
+}

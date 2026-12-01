@@ -1,29 +1,30 @@
-# Pollify app image (Next.js + Prisma). Debian-based on purpose: the "argon2"
-# package compiles native code and often fails on Alpine.
-FROM node:22-bookworm-slim
-
-# Build tools for argon2, OpenSSL for Prisma's engines.
+# Debian supplies the build tools and OpenSSL used by native dependencies.
+FROM node:22-bookworm-slim AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ openssl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
 
-# Install packages first so Docker can cache this layer between builds.
+FROM base AS admin
+WORKDIR /app/apps/admin
+COPY apps/admin/package.json apps/admin/package-lock.json ./
+RUN npm ci
+COPY apps/admin/ ./
+COPY prisma/ /app/prisma/
+RUN npm run db:generate -- --generator adminClient
+RUN DATABASE_URL=mysql://build:build@127.0.0.1:3306/build npm run build
+ENV NODE_ENV=production
+EXPOSE 3001
+CMD ["node", "server.mjs"]
+
+FROM base AS classroom
 COPY package.json package-lock.json ./
 RUN npm ci
-
-COPY . .
-
-# Generate the Prisma client and build Next.js. A throw-away URL is used here
-# only because the tools expect the variable to exist; no database is contacted.
-ARG BUILD_DATABASE_URL="mysql://build:build@localhost:3306/build"
-RUN DATABASE_URL="$BUILD_DATABASE_URL" npx prisma generate \
- && DATABASE_URL="$BUILD_DATABASE_URL" npm run build
-
-# Make sure the startup script has Linux line endings and is executable.
-RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh
-
+COPY . ./
+RUN npm run db:generate -- --generator client
+RUN DATABASE_URL=mysql://build:build@127.0.0.1:3306/build npm run build
+RUN chmod +x docker/entrypoint.sh
 ENV NODE_ENV=production
 EXPOSE 3000
 ENTRYPOINT ["./docker/entrypoint.sh"]

@@ -1,33 +1,84 @@
-# Starts the whole Pollify system: MySQL 8.4 + the Next.js HTTPS server.
-#   docker compose up -d --build
+# Copy docker.env.example to docker.env, then use:
+# docker compose --env-file docker.env up -d --build
 services:
   db:
     image: mysql:8.4
     restart: unless-stopped
-    env_file: docker.env
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in docker.env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-offline_polling_db}
+      MYSQL_USER: ${MYSQL_USER:-polling_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in docker.env}
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
     volumes:
       - dbdata:/var/lib/mysql
     healthcheck:
-      # 127.0.0.1 forces a network connection, so this only passes once the
-      # real server (not MySQL's temporary first-start server) is ready.
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      # TCP skips the temporary, socket-only server used for initialization.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
       interval: 5s
       timeout: 5s
       retries: 30
+      start_period: 30s
 
   app:
-    build: .
+    build:
+      context: .
+      target: classroom
     restart: unless-stopped
-    env_file: docker.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in docker.env}
+      LAN_IP: ${LAN_IP:-localhost}
+      ENROLLMENT_SHARED_SECRET: ${ENROLLMENT_SHARED_SECRET:?Set ENROLLMENT_SHARED_SECRET in docker.env}
+      ADMIN_INTERNAL_URL: http://127.0.0.1:3002
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${ADMIN_PORT:-3001}:3001"
     volumes:
-      # server.mjs reads certificates/pollify-key.pem and pollify-cert.pem.
-      - ./certificates:/app/certificates:ro
+      - ./certificates/pollify-key.pem:/app/certificates/pollify-key.pem:ro
+      - ./certificates/pollify-cert.pem:/app/certificates/pollify-cert.pem:ro
+    healthcheck:
+      # HTTPS becomes available after the classroom entrypoint completes migrations.
+      test: ["CMD", "node", "-e", "require('node:https').get('https://127.0.0.1:3000/', {rejectUnauthorized:false,timeout:4000}, r => {r.resume(); if(r.statusCode >= 400) process.exitCode=1}).on('timeout', function(){this.destroy()}).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  admin:
+    build:
+      context: .
+      target: admin
+    restart: unless-stopped
+    # Keep port 3002 on loopback, shared only with the classroom app.
+    network_mode: "service:app"
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in docker.env}
+      ENROLLMENT_SHARED_SECRET: ${ENROLLMENT_SHARED_SECRET:?Set ENROLLMENT_SHARED_SECRET in docker.env}
+      ADMIN_ALLOWED_IPS: ${DOCKER_BRIDGE_GATEWAY:-172.30.42.1},${ADMIN_ALLOWED_IPS:-}
+      DEVICE_CA_DIR: /var/lib/pollify/ca
+      DEVICE_CA_PASSPHRASE: ${DEVICE_CA_PASSPHRASE:?Set DEVICE_CA_PASSPHRASE in docker.env}
+      AUDIT_EXPORT_DIR: /var/lib/pollify/audit
+    volumes:
+      - ./certificates/pollify-admin-key.pem:/app/apps/admin/certificates/pollify-admin-key.pem:ro
+      - ./certificates/pollify-admin-cert.pem:/app/apps/admin/certificates/pollify-admin-cert.pem:ro
+      - device-ca:/var/lib/pollify/ca
+      - audit-exports:/var/lib/pollify/audit
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DOCKER_BRIDGE_SUBNET:-172.30.42.0/24}
+          gateway: ${DOCKER_BRIDGE_GATEWAY:-172.30.42.1}
 
 volumes:
   dbdata:
+  device-ca:
+  audit-exports:

@@ -15,6 +15,8 @@ ENV_FILE = ROOT / "docker.env"
 CERTIFICATES = (
     ROOT / "certificates" / "pollify-key.pem",
     ROOT / "certificates" / "pollify-cert.pem",
+    ROOT / "certificates" / "pollify-admin-key.pem",
+    ROOT / "certificates" / "pollify-admin-cert.pem",
 )
 APP_SERVICE = "app"
 
@@ -26,7 +28,7 @@ Commands:
   logs     Follow container logs
   status   Show container status
   migrate  Apply database migrations in the app container
-  reset    Remove containers and database volume (deletes the database)
+  reset    Remove containers and all data volumes
   doctor   Check LAN settings, connections, containers, and certificate
 """
 
@@ -34,7 +36,7 @@ Commands:
 def run_compose(arguments):
     """Run a Docker Compose command and report failures clearly."""
     try:
-        result = subprocess.run(["docker", "compose", *arguments], cwd=ROOT)
+        result = subprocess.run(["docker", "compose", "--env-file", str(ENV_FILE), *arguments], cwd=ROOT)
     except OSError as error:
         print(f"Could not run Docker Compose: {error}", file=sys.stderr)
         return 1
@@ -107,7 +109,7 @@ def up():
 
 
 def read_docker_env():
-    """Read only the LAN_IP and PORT settings needed by doctor."""
+    """Read only the LAN_IP and port settings needed by doctor."""
     settings = {}
     try:
         lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
@@ -118,7 +120,7 @@ def read_docker_env():
     for line in lines:
         key, separator, value = line.partition("=")
         key = key.strip()
-        if separator and key in ("LAN_IP", "PORT"):
+        if separator and key in ("LAN_IP", "PORT", "APP_PORT"):
             settings[key] = value.strip().strip('"').strip("'")
     return settings
 
@@ -155,7 +157,7 @@ def check_container_status():
 
     print("Container status (docker compose ps):")
     try:
-        result = subprocess.run([docker, "compose", "ps"], cwd=ROOT, timeout=5)
+        result = subprocess.run([docker, "compose", "--env-file", str(ENV_FILE), "ps"], cwd=ROOT, timeout=5)
         if result.returncode != 0:
             print("Could not read container status.")
     except (OSError, subprocess.TimeoutExpired):
@@ -222,13 +224,13 @@ def doctor():
             "unless Windows uses mirrored networking or forwards the port."
         )
 
-    raw_port = settings.get("PORT", "") if settings is not None else ""
+    raw_port = settings.get("APP_PORT", settings.get("PORT", "")) if settings is not None else ""
     try:
         port = int(raw_port) if raw_port else 3000
         if not 1 <= port <= 65535:
             raise ValueError
     except ValueError:
-        print("PORT in docker.env is invalid; connection checks skipped.")
+        print("APP_PORT in docker.env is invalid; connection checks skipped.")
         port = None
 
     if port is not None:
@@ -270,7 +272,7 @@ def main(arguments):
         return doctor()
     if command == "reset":
         try:
-            answer = input("This deletes the database volume. Type YES to continue: ")
+            answer = input("This deletes the database, device CA, and audit export volumes. Type YES to continue: ")
         except (EOFError, KeyboardInterrupt):
             print("Reset cancelled.")
             return 1
