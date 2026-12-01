@@ -5,7 +5,7 @@
 import { createServer } from "node:https";
 import { createServer as createHttpServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import next from "next";
 import { isAllowedAddress, normalizeRemoteAddress, parseAllowlist } from "./server/ip-allowlist.mjs";
 
@@ -17,7 +17,7 @@ if (existsSync(join(process.cwd(), ".env")) && process.loadEnvFile) {
 const hostname = "0.0.0.0";
 const port = Number(process.env.PORT) || 3001;
 const dev = false;
-const certificatesDirectory = join(process.cwd(), process.env.ADMIN_CERT_DIR ?? "certificates");
+const certificatesDirectory = resolve(process.cwd(), process.env.ADMIN_CERT_DIR ?? "certificates");
 
 const allowlist = parseAllowlist(process.env.ADMIN_ALLOWED_IPS);
 

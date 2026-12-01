@@ -82,7 +82,7 @@ export function JoinForm() {
               spellCheck={false}
               maxLength={60}
               className="h-12 font-mono"
-              placeholder="e.g. 2024-00123"
+              placeholder="e.g. 7240135"
               aria-invalid={Boolean(errors.studentId)}
               aria-describedby={errors.studentId ? "studentId-error" : undefined}
             />

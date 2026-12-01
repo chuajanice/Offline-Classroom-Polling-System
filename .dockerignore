@@ -1,0 +1,14 @@
+**/node_modules
+**/.next
+**/src/generated
+**/.env*
+**/*.pem
+**/*.tsbuildinfo
+.git
+docker.env
+certificates
+**/certificates
+**/ca
+**/*.log
+build-output.txt
+pdf-test-output.txt

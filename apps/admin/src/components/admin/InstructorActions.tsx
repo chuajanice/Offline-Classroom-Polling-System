@@ -2,11 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Copy, KeyRound, UserCheck, UserX } from "lucide-react";
+import { Copy, KeyRound, Trash2, UserCheck, UserX } from "lucide-react";
 
 type Props = { id: number; fullName: string; isActive: boolean };
 
-async function callApi(url: string, method: "PATCH" | "POST", body?: unknown) {
+async function callApi(url: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) {
   const response = await fetch(url, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
@@ -28,6 +28,7 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
   const [deactivating, setDeactivating] = useState(false);
   const [reason, setReason] = useState("");
 
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -65,6 +66,20 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
       setTemporaryPassword(data.temporaryPassword);
       setConfirmingReset(false);
     }, "Temporary password created. Share it privately; it will not be shown again.");
+
+  async function removeAccount() {
+    setBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      await callApi(`/api/admin/instructors/${id}`, "DELETE");
+      router.replace("/admin/instructors");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The account could not be deleted.");
+      setBusy(false);
+    }
+  }
 
   async function copyPassword() {
     if (!temporaryPassword) return;
@@ -171,6 +186,28 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
           </div>
         )}
       </div>
+      {!isActive && (
+        <div className="space-y-3 border-t border-[var(--glass-border)] pt-6">
+          {confirmingDelete ? (
+            <div className="neu space-y-3 p-4">
+              <p className="text-sm font-semibold">Permanently delete {fullName}?</p>
+              <p className="muted text-xs">Accounts with classroom, retake, or device records must stay deactivated to preserve their history.</p>
+              <div className="flex gap-3">
+                <button type="button" className="btn flex-1" onClick={removeAccount} disabled={busy}>
+                  Confirm deletion
+                </button>
+                <button type="button" className="btn" onClick={() => setConfirmingDelete(false)} disabled={busy}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="btn w-full" onClick={() => setConfirmingDelete(true)} disabled={busy}>
+              <Trash2 size={18} aria-hidden /> Delete account
+            </button>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

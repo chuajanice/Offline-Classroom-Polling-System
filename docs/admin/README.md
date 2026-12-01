@@ -15,13 +15,15 @@ A separate Next.js application on its own HTTPS port (3001), using the same MySQ
 classroom app. It is reachable only from the admin computer and the addresses listed in
 `ADMIN_ALLOWED_IPS`. Students keep no accounts; they are never administrators.
 
+For a container deployment and first-time admin setup, see [Docker setup](../DOCKER-SETUP.md).
+
 ## Main pages
 
 | Page | Route | Purpose |
 |---|---|---|
 | Sign in | `/admin/login` | Administrator sign-in |
 | Dashboard | `/admin/dashboard` | Counts and recent security events |
-| Instructors | `/admin/instructors` | Instructor accounts: list, detail, activate, deactivate, reset password |
+| Instructors | `/admin/instructors` | List accounts, activate or deactivate them, reset passwords, and delete deactivated accounts that have no related classroom, retake, or device history |
 | Devices | `/admin/devices` | Device registry: register, activate, deactivate, enrollment codes, history |
 | Certificates | `/admin/certificates` | Device certificates: issued, expired, revoked |
 | Administrators | `/admin/administrators` | Create and deactivate administrator accounts |
@@ -47,3 +49,7 @@ classroom app. It is reachable only from the admin computer and the addresses li
 - Every change made by an administrator is recorded in the audit log, without passwords, tokens or keys.
 - Administrators cannot see classroom contents, activities, questions, or student responses.
 - Security settings (session length, idle timeout, login limits, password length) are fixed in code and shown read-only.
+
+## Device enrollment
+
+Register the device in the admin console, generate a one-time code, and enter it on the target browser at the classroom app’s `/enroll` page. The code expires after 15 minutes and can be used once. The certificate has a unique serial number and is issued to the registered device identifier. Browser enrollment creates a non-exportable private key in that browser profile. Copying the public certificate alone does not let another device use it. The key is scoped to the browser profile and site origin. If the profile is cleared or the classroom URL changes, ask the administrator for a new enrollment code. Issuing a replacement revokes the previous certificate.

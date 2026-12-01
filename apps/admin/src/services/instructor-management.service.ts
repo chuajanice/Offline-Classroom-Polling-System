@@ -153,3 +153,32 @@ export async function resetInstructorPassword(
 
   return { temporaryPassword };
 }
+
+/** Removes a deactivated account while MySQL protects its classroom and device history. */
+export async function deleteInstructor(admin: { id: number }, id: number, ip: string | null) {
+  await findOrThrow(id);
+  try {
+    await prisma.$transaction(async (tx) => {
+      const deleted = await tx.instructor.deleteMany({ where: { id, isActive: false } });
+      if (deleted.count !== 1) {
+        throw new AppError(409, "INSTRUCTOR_NOT_DELETABLE", "Only an existing deactivated account can be deleted.");
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: admin.id,
+          actorRole: "SYSTEM_ADMIN",
+          action: "INSTRUCTOR_DELETED",
+          resourceType: "Instructor",
+          resourceId: String(id),
+          description: "Deactivated instructor account permanently deleted.",
+          ipAddress: ip?.slice(0, 45),
+        },
+      });
+    });
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "P2003") {
+      throw new AppError(409, "INSTRUCTOR_HAS_HISTORY", "This account has classroom, retake, or device records. Keep the account deactivated to preserve that history.");
+    }
+    throw error;
+  }
+}
