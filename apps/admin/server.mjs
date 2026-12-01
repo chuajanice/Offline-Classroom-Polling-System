@@ -14,9 +14,9 @@ if (existsSync(join(process.cwd(), ".env")) && process.loadEnvFile) {
   process.loadEnvFile(join(process.cwd(), ".env"));
 }
 
-const hostname = "0.0.0.0";
+const dev = process.argv.includes("--dev");
+const hostname = dev ? "127.0.0.1" : "0.0.0.0";
 const port = Number(process.env.PORT) || 3001;
-const dev = false;
 const certificatesDirectory = resolve(process.cwd(), process.env.ADMIN_CERT_DIR ?? "certificates");
 
 const allowlist = parseAllowlist(process.env.ADMIN_ALLOWED_IPS);
