@@ -12,3 +12,5 @@ certificates
 **/*.log
 build-output.txt
 pdf-test-output.txt
+
+/tests
