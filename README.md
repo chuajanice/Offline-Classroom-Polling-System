@@ -1,15 +1,142 @@
-# Pollify
+# Pollify · Offline Classroom Polling System
 
-Pollify runs classroom activities over trusted HTTPS on a local network. It includes a classroom app for instructors and students and a separate administrator console.
+Pollify is designed to run **only on the school's local network**. Run it on a school computer or an on-premises server and share the classroom HTTPS address with instructors and students on the approved school LAN. Keep Pollify off cloud hosts and public URLs. Leave router port forwarding and public tunnels disabled.
 
-## Run on the classroom network
+Internet access may be needed to install tools, pull Docker images, and build updates. Once the stack is running, classroom devices only need a connection to the Pollify host over the LAN. Keep the host powered on during activities.
 
-Follow the [Docker setup guide](docs/DOCKER-SETUP.md) to configure MySQL, prepare the mkcert certificates, and start both apps with Docker Compose. Share the classroom HTTPS URL with users after the public mkcert root certificate is trusted on their devices.
+| Role | What they do |
+| --- | --- |
+| Instructor | Manages classrooms and activities, opens sessions, shares join codes, and reviews scores and reports. |
+| Student | Joins with a session code and submits answers. When time runs out, Pollify grades the last answers saved by the server. The first Back or Home attempt shows a warning. The second saves the current score before leaving. |
+| System administrator | Manages instructor accounts, device enrollment, and audit logs through the host-only admin console. |
 
-## Local development
+## 1. Prepare the school host
 
-Install dependencies in the repository root and in `apps/admin`, configure each app's environment, and generate the Prisma clients as described in the [database setup](README-PHASE1.md) and [admin guide](docs/admin/README.md). Use the HTTPS certificate filenames in the [Docker guide](docs/DOCKER-SETUP.md#33-create-the-https-certificates). For native development, place the classroom pair in `certificates/` and the administrator pair in `apps/admin/certificates/`, or point `ADMIN_CERT_DIR` at the administrator pair.
+- Install Git, Python 3, Docker Engine with Docker Compose **2.24.4 or newer**, and mkcert. For Windows with Docker Engine inside Ubuntu on WSL 2, follow the [tool installation guide](docs/DOCKER-SETUP.md#install-the-tools). In the commands below, use `python3` where your system uses that name for Python 3.
+- Connect the host and classroom devices to the approved school LAN. Find the host's school-network IPv4 address with `ipconfig` in Windows PowerShell or `ip -4 -brief addr` on Linux. Ask school IT for a DHCP reservation if possible so the address stays the same.
+On first setup, clone the `janice` branch and copy the environment template. If you already have the repo, switch to `janice` and keep your existing `docker.env`.
 
-Run `npm run dev` in each app’s folder. Development listens on loopback over HTTPS at `https://localhost:3000` and `https://localhost:3001/admin/login`. Use Compose or the production HTTPS start commands for access from other devices.
+```bash
+git clone --branch janice https://github.com/chuajanice/Offline-Classroom-Polling-System.git Pollify
+cd Pollify
+cp docker.env.example docker.env
+```
 
-See the [administrator guide](docs/admin/README.md) for instructor accounts, device enrollment, and audit logs.
+Edit `docker.env` in the repository root. The addresses below are examples. Use your host's actual address and your own secrets.
+
+| Setting | Value to use |
+| --- | --- |
+| `LAN_IP` | Address students open, such as `192.168.1.50`. Include the same IP in the classroom certificate. |
+| `CLASSROOM_BIND_IP` | Add this setting for the override below. Use the same value as `LAN_IP` when the LAN IP is assigned to the Docker host. With WSL NAT, use the WSL IPv4 address instead. |
+| `APP_PORT` / `ADMIN_PORT` | Default to `3000` for the classroom and `3001` for the local admin console. |
+| `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` | Set distinct passwords on first setup. These variables initialize a new MySQL volume. |
+| `DATABASE_URL` | Use `mysql://polling_app:<APP_PASSWORD>@db:3306/offline_polling_db` with the username, password, and database from your settings. Percent-encode special characters in the URL password. |
+| `ENROLLMENT_SHARED_SECRET` / `DEVICE_CA_PASSPHRASE` | Generate a different value for each with `openssl rand -hex 32`. Keep the passphrase with the protected backup of the device CA. |
+
+## 2. Bind the classroom port to one LAN address
+
+`LAN_IP` controls the displayed URL. Set the Docker host binding separately. In the repository root, create a local file named `docker-compose.override.yml` and keep it out of Git. If you already have an override, merge this port mapping into it.
+
+```yaml
+services:
+  app:
+    ports: !override
+      - "${CLASSROOM_BIND_IP:?Set CLASSROOM_BIND_IP in docker.env}:${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${ADMIN_PORT:-3001}:3001"
+```
+
+Compose loads this override alongside `docker-compose.yml`. The override replaces the default port mappings. The classroom listens on the selected host IP, the admin port stays on loopback, and MySQL and the internal admin listener remain unpublished. Ask school IT to limit inbound classroom traffic to the approved subnet at the school network firewall. Host IP binding selects the listening address. Source-network access is controlled by the firewall. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/), [Docker firewall behavior](https://docs.docker.com/engine/network/packet-filtering-firewalls/), and [Compose override rules](https://docs.docker.com/reference/compose-file/merge/#replace-value).
+
+**Windows with Docker inside WSL.** With mirrored networking, set `CLASSROOM_BIND_IP` to the Windows school LAN IP if that IP appears inside Ubuntu. With WSL NAT, use `wsl hostname -I` in PowerShell to find the WSL IPv4 address. Set `CLASSROOM_BIND_IP` to that WSL IP and keep `LAN_IP` set to the Windows school IP. Run the following in an elevated PowerShell to forward the classroom port from the Windows school IP to WSL. Set the ports to `APP_PORT` if you changed it.
+
+```powershell
+$LanIp = '192.168.1.50' # Replace with the Windows school LAN IP
+$WslIp = '172.24.64.10' # Replace with the WSL IPv4 address
+netsh interface portproxy add v4tov4 listenaddress=$LanIp listenport=3000 connectaddress=$WslIp connectport=3000
+netsh interface portproxy show v4tov4
+```
+
+If a previous Pollify rule listened on `0.0.0.0`, remove that rule so only the school IP is forwarded. Update the forwarding destination and `CLASSROOM_BIND_IP` if the WSL IP changes after a restart. For firewall and mirrored networking setup, see the [Windows and WSL guide](docs/DOCKER-SETUP.md#5-wsl-networking-and-windows-firewall) and [Microsoft's WSL networking reference](https://learn.microsoft.com/windows/wsl/networking).
+
+## 3. Prepare the HTTPS certificates
+
+Use a school-approved local CA. If the school uses mkcert, create both certificate pairs on the machine that manages that CA. Run these commands from the repository root. Replace the example IP with `LAN_IP`.
+
+**Linux shell**
+
+```bash
+LAN_IP=192.168.1.50
+mkdir -p certificates
+mkcert -install
+mkcert -cert-file certificates/pollify-cert.pem -key-file certificates/pollify-key.pem "$LAN_IP" localhost 127.0.0.1
+mkcert -cert-file certificates/pollify-admin-cert.pem -key-file certificates/pollify-admin-key.pem localhost 127.0.0.1
+mkcert -CAROOT
+```
+
+**Windows PowerShell**
+
+If the repository lives inside WSL, run `wslpath -w "$PWD"` in Ubuntu and open the printed folder in PowerShell first.
+
+```powershell
+$LanIp = '192.168.1.50'
+New-Item -ItemType Directory -Force certificates | Out-Null
+mkcert -install
+mkcert -cert-file certificates/pollify-cert.pem -key-file certificates/pollify-key.pem $LanIp localhost 127.0.0.1
+mkcert -cert-file certificates/pollify-admin-cert.pem -key-file certificates/pollify-admin-key.pem localhost 127.0.0.1
+mkcert -CAROOT
+```
+
+Docker mounts these four files from `certificates/`. On authorized instructor and student devices, install the **public `rootCA.pem`** from the directory printed by `mkcert -CAROOT` as a trusted root. Ask school IT to distribute it to managed devices. On an approved Windows device, it can be imported under **Trusted Root Certification Authorities** in `certmgr.msc`. Keep `rootCA-key.pem`, both server private keys, and `docker.env` private and out of Git. The mkcert root is for browser HTTPS. The administrator's device enrollment CA is created separately. See the [mkcert trust instructions](https://github.com/FiloSottile/mkcert#installing-the-ca-on-other-systems).
+
+## 4. Deploy or update locally
+
+Start Docker on the school host. For updates, run `git pull --ff-only` on `janice` before deploying. Run the following from the repository root.
+
+```bash
+docker compose --env-file docker.env config --quiet
+python deploy.py
+```
+
+The deployment script runs the classroom and admin tests against disposable MySQL, builds both apps, and updates the local containers. The classroom container applies Prisma migrations before serving HTTPS. The script waits for the database and both applications to pass their health checks. Existing database, device CA, and audit export volumes are kept.
+
+For the first setup, initialize the administrator and the device enrollment CA once:
+
+```bash
+docker compose --env-file docker.env exec admin npm run seed:admin
+docker compose --env-file docker.env exec admin npm run ca:create
+```
+
+Sign in as `admin@pollify.local` at `https://localhost:3001/admin/login` on the host. Share **only the classroom URL** with students and instructors, for example `https://192.168.1.50:3000`. Use the complete `https://` URL.
+
+**Before class**, test from a second device on the school Wi-Fi. Confirm that the join page opens without a certificate warning and that a test student can join by code and submit. Try one timed attempt and one repeated Back or Home attempt, then confirm the saved scores in the instructor's results. Check that the admin console remains reachable only from the host.
+
+## 5. Useful commands and troubleshooting
+
+| Command | Purpose |
+| --- | --- |
+| `python deploy.py test` | Run both automated test suites against disposable MySQL. |
+| `python deploy.py health` | Check the database, classroom HTTPS, admin HTTPS, and the internal admin listener. |
+| `python deploy.py --skip-tests` | Update a checkout you already tested. Builds, migrations, and health checks still run. |
+| `python docker.py status` | View container and health status. |
+| `python docker.py logs` | Follow the container logs. Press Ctrl+C to stop following. |
+| `python docker.py doctor` | Check the configured LAN IP, reachability, and certificate IP. |
+| `docker compose --env-file docker.env port app 3000` | Show the classroom port binding. Confirm it uses the intended address. |
+| `python docker.py down` | Stop the stack and keep its persistent volumes. |
+
+To start a previously built stack when the school has no Internet connection, use the images already on the host:
+
+```bash
+docker compose --env-file docker.env up -d --no-build --pull never --wait --wait-timeout 240
+python deploy.py health
+```
+
+- **Certificate warning** — confirm the URL's IP appears in the classroom certificate and the device trusts the same issuing root. Run `openssl x509 -in certificates/pollify-cert.pem -noout -dates -ext subjectAltName` to check the certificate.
+- **Works on the host only** — check the classroom port binding, the approved firewall rules, and whether Wi-Fi client isolation blocks connections. If using WSL NAT, also check the Windows forwarding rule.
+- **The host LAN IP changed** — update `LAN_IP` and the relevant bind or forwarding address, then reissue the classroom certificate using the same CA. Schedule a brief interruption and use `python docker.py down` followed by the start command above so the containers mount the new files.
+- **Deployment fails after an update** — use `python docker.py status` and `python docker.py logs` to check for a failed migration, certificate problem, or port conflict. Keep the persistent volumes while troubleshooting.
+
+## Local development and administration
+
+For native development, install dependencies in the repository root and `apps/admin`. Configure each app's environment and generate the Prisma clients using the [database setup](README-PHASE1.md) and [administrator guide](docs/admin/README.md). Run `npm run dev` for each app from its own directory. The classroom dev server listens on loopback at `https://localhost:3000`. Set `POLLIFY_CERT_NAME=pollify` in the launching shell to use the classroom pair shown above. The admin dev server reads its pair from `apps/admin/certificates/` or `ADMIN_CERT_DIR` and serves `https://localhost:3001/admin/login`.
+
+See the [full Docker setup guide](docs/DOCKER-SETUP.md) for tool installation and troubleshooting, and the [administrator guide](docs/admin/README.md) for accounts, enrollment, and audit logs.
