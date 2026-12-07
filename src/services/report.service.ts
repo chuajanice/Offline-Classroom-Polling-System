@@ -62,7 +62,7 @@ export async function generateActivityReport(
   activityId: number,
   now: Date = new Date(),
 ): Promise<{ filename: string; bytes: Uint8Array; participantCount: number; submissionCount: number }> {
-  const results = await getActivityResults(instructorId, activityId);
+  const results = await getActivityResults(instructorId, activityId, now);
   const data = toReportData(results, now);
   const bytes = await renderActivityReport(data);
   return {

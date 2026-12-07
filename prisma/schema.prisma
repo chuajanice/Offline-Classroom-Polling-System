@@ -295,18 +295,19 @@ model InstructorSession {
 
 /// Phase 4: when each attempt started, used for the optional time limit.
 /// Attempt 1 is recorded when the student first opens the questions; attempt 2
-/// when the student starts the authorised retake. Historical, never edited.
+/// when the student starts the authorised retake.
 model AttemptStart {
   id            Int         @id @default(autoincrement())
   participantId Int         @map("participant_id")
   attemptNumber Int         @map("attempt_number")
   startedAt     DateTime    @map("started_at") @db.DateTime(0)
-  /// Stage 3 (exit warning), per attempt: 0 = none, 1 = warned, 2 = automatically zeroed.
+  /// Stage 3 (exit warning), per attempt: 0 = none, 1 = warned, 2 = historically auto-zeroed.
   exitStage     Int         @default(0) @map("exit_stage")
   /// When the first exit warning was recorded.
   exitWarnedAt  DateTime?   @map("exit_warned_at") @db.DateTime(0)
   /// "STAY" once the student chose NO on the warning. NULL = not answered yet.
   exitDecision  String?     @map("exit_decision") @db.VarChar(10)
+  draftAnswers  Json?       @map("draft_answers")
   participant   Participant @relation(fields: [participantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([participantId, attemptNumber])

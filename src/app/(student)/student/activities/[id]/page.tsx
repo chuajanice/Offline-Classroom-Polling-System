@@ -21,5 +21,5 @@ export default async function StudentActivityPage({ params }: { params: Promise<
     if (error instanceof AppError && error.status === 401) redirect("/join");
     throw error;
   }
-  return <StudentActivity view={view} />;
+  return <StudentActivity key={`${id}:${view.attempt.number}`} view={view} />;
 }

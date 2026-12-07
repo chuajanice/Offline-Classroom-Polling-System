@@ -3,26 +3,28 @@
 // The student's answer sheet. Only the server decides what is shown: questions appear
 // only when the attempt is "ready". Correct answers are never part of this data.
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/format";
 import { requestJson } from "@/lib/request-json";
 import { CTA_CLASSES } from "@/lib/ui-classes";
+import type { ExitOutcome } from "@/lib/exit-rules";
 import type { StudentActivityDto } from "@/services/student.service";
 
 export function StudentActivity({ view }: { view: StudentActivityDto }) {
   const router = useRouter();
   const { toast } = useToast();
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<number, number>>(() =>
+    Object.fromEntries(view.savedAnswers.map(({ questionId, choiceId }) => [questionId, choiceId])),
+  );
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.parse(view.serverNow));
   const [exitBusy, setExitBusy] = useState(false);
   const [starting, setStarting] = useState(false);
 
@@ -38,29 +40,122 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
     router.refresh();
   }
 
-  const exitUrl = `/api/student/activities/${view.activity.id}/exit-events`;
+  const activityUrl = `/api/student/activities/${view.activity.id}`;
+  const attemptNumber = view.attempt.number;
+  const deadline = view.attempt.deadline ? Date.parse(view.attempt.deadline) : null;
   const live = view.attempt.state === "ready";
+  const expired = deadline !== null && now >= deadline;
+  const draftQueue = useRef(Promise.resolve());
+  const exitInFlight = useRef(false);
+  const submitting = useRef(false);
+  const leaving = useRef(false);
+  const exitDestination = useRef<"back" | "home" | null>(null);
+  const [localExitWarning, setExitWarning] = useState<typeof view.exitWarning | null>(null);
+  const exitWarning = view.exitWarning === "pending" && localExitWarning !== "stayed"
+    ? "pending"
+    : localExitWarning ?? view.exitWarning;
 
-  // Exit detection (Stage 3). The server decides everything; the browser only reports events.
-  // "left" is sent with keepalive so it still reaches the server while the page is going away.
-  const reportLeave = useCallback(() => {
-    void fetch(exitUrl, {
+  function answerPayload(selected = answers) {
+    return {
+      attemptNumber,
+      answers: Object.entries(selected).map(([questionId, choiceId]) => ({ questionId: Number(questionId), choiceId })),
+    };
+  }
+
+  function selectAnswer(questionId: number, choiceId: number) {
+    if (submitting.current || exitInFlight.current || expired) return;
+    const selected = { ...answers, [questionId]: choiceId };
+    setAnswers(selected);
+    draftQueue.current = draftQueue.current.then(async () => {
+      const result = await requestJson("PATCH", `${activityUrl}/submissions`, answerPayload(selected));
+      if (!result.ok) {
+        toast({ variant: "error", title: "Your latest draft could not be saved", description: result.error.message });
+      }
+    });
+  }
+
+  function navigate(destination: "back" | "home") {
+    leaving.current = true;
+    if (destination === "back") window.history.go(-2);
+    else router.push("/");
+  }
+
+  async function answerExit(event: "navigate" | "stay" | "leave", destination?: "back" | "home") {
+    if (exitInFlight.current || submitting.current || leaving.current) return;
+    exitInFlight.current = true;
+    setExitBusy(true);
+    setConfirming(false);
+    if (destination) exitDestination.current = destination;
+    const result = await requestJson("POST", `${activityUrl}/exit-events`, { event, ...answerPayload() });
+    exitInFlight.current = false;
+    setExitBusy(false);
+    if (!result.ok) {
+      toast({ variant: "error", title: "The exit could not be saved", description: result.error.message });
+      return;
+    }
+
+    const { outcome } = (result.data as { result: { outcome: ExitOutcome } }).result;
+    if (outcome === "pending" || outcome === "stayed") {
+      setExitWarning(outcome);
+      if (outcome === "stayed") exitDestination.current = null;
+      return;
+    }
+
+    if (outcome === "saved") toast({ title: "Score saved", description: "Your activity has been submitted." });
+    const next = exitDestination.current;
+    if (next) navigate(next);
+    else router.refresh();
+  }
+
+  // Keep one extra history entry while the activity is in progress so browser
+  // Back waits for the server before navigating to the previous page.
+  const handleBack = useEffectEvent((event: PopStateEvent, activityHref: string) => {
+    if (leaving.current || window.location.href !== activityHref || event.state?.pollifyGuard) return;
+    if (!live) {
+      window.history.back();
+      return;
+    }
+    window.history.pushState({ pollifyGuard: true }, "", window.location.href);
+    void answerExit("navigate", "back");
+  });
+
+  useEffect(() => {
+    if (!window.history.state?.pollifyGuard) {
+      if (!live) return;
+      window.history.pushState({ pollifyGuard: true }, "", window.location.href);
+    }
+    const activityHref = window.location.href;
+    function onBack(event: PopStateEvent) { handleBack(event, activityHref); }
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, [live]);
+
+  const reportLeave = useEffectEvent(() => {
+    if (leaving.current || submitting.current || exitInFlight.current) return;
+    void fetch(`${activityUrl}/exit-events`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event: "left" }),
+      body: JSON.stringify({ event: "left", ...answerPayload() }),
       keepalive: true,
-      credentials: "same-origin",
+    }).then(() => {
+      if (document.visibilityState === "visible" && !leaving.current) router.refresh();
     }).catch(() => undefined);
-  }, [exitUrl]);
+  });
 
   useEffect(() => {
     if (!live) return;
-    function onVisibility() {
-      if (document.visibilityState === "hidden") reportLeave();
-      else router.refresh();
-    }
+    let reported = false;
     function onPageHide() {
+      if (reported) return;
+      reported = true;
       reportLeave();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") onPageHide();
+      else {
+        reported = false;
+        router.refresh();
+      }
     }
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
@@ -68,60 +163,36 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [live, reportLeave, router]);
+  }, [live, router]);
 
-  // Browser back: keep the student on the page, record the event, and show the warning.
+  // The server grades the saved draft when the countdown ends and the view reloads.
   useEffect(() => {
-    if (!live) return;
-    window.history.pushState({ pollifyGuard: true }, "", window.location.href);
-    function onBack() {
-      reportLeave();
-      window.history.pushState({ pollifyGuard: true }, "", window.location.href);
-      router.refresh();
-    }
-    window.addEventListener("popstate", onBack);
-    return () => window.removeEventListener("popstate", onBack);
-  }, [live, reportLeave, router]);
-
-  async function answerExit(event: "stay" | "leave") {
-    setExitBusy(true);
-    const result = await requestJson("POST", exitUrl, { event });
-    setExitBusy(false);
-    if (!result.ok) {
-      toast({ variant: "error", title: "That did not work", description: result.error.message });
-    } else if (event === "leave") {
-      toast({ title: "Attempt scored zero", description: "You left the activity." });
-    }
-    router.refresh();
-  }
-
-  // Countdown for a timed attempt. When it reaches zero, ask the server what happened.
-  useEffect(() => {
-    if (!view.attempt.deadline || view.attempt.state !== "ready") return;
-    const timer = setInterval(() => {
-      setNow(Date.now());
-      if (Date.parse(view.attempt.deadline!) <= Date.now()) {
-        clearInterval(timer);
-        router.refresh();
-      }
-    }, 1000);
+    if (!live || deadline === null) return;
+    const serverTime = Date.parse(view.serverNow);
+    let firstTick: number | undefined;
+    let refreshing = false;
+    const update = () => {
+      const browserTime = performance.now();
+      firstTick ??= browserTime;
+      const current = serverTime + browserTime - firstTick;
+      setNow(current);
+      if (current < deadline || refreshing) return;
+      refreshing = true;
+      void draftQueue.current.then(() => router.refresh());
+    };
+    const timer = setInterval(update, 250);
     return () => clearInterval(timer);
-  }, [view.attempt.deadline, view.attempt.state, router]);
+  }, [deadline, live, router, view.serverNow]);
 
   const unanswered = view.questions.filter((q) => answers[q.id] === undefined).length;
-  const remainingSeconds = view.attempt.deadline
-    ? Math.max(0, Math.floor((Date.parse(view.attempt.deadline) - now) / 1000))
-    : null;
+  const remainingSeconds = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
 
   async function submit() {
+    if (submitting.current || exitInFlight.current || expired) return;
+    submitting.current = true;
     setPending(true);
-    const payload = {
-      answers: Object.entries(answers).map(([questionId, choiceId]) => ({
-        questionId: Number(questionId),
-        choiceId,
-      })),
-    };
-    const result = await requestJson("POST", `/api/student/activities/${view.activity.id}/submissions`, payload);
+    const result = await requestJson("POST", `${activityUrl}/submissions`, answerPayload());
+    submitting.current = false;
     setPending(false);
     setConfirming(false);
     if (!result.ok) {
@@ -142,7 +213,13 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
             {view.activity.status === "OPEN" ? "Open" : "Closed"}
           </Badge>
         </div>
-        <p className="text-sm text-muted-foreground">Signed in as {view.participant.displayName}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">Signed in as {view.participant.displayName}</p>
+          <Button variant="outline" disabled={pending || exitBusy} onClick={() => {
+            if (live) void answerExit("navigate", "home");
+            else router.push("/");
+          }}>Home</Button>
+        </div>
         {view.activity.instructions && (
           <p className="whitespace-pre-line rounded-lg bg-background p-3 text-sm">{view.activity.instructions}</p>
         )}
@@ -163,6 +240,22 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
             ) : null}
           </div>
 
+          {exitWarning === "pending" && !expired && (
+            <Alert role="alert">
+              <AlertDescription>
+                Going back or Home again will submit your current answers and save your score.
+              </AlertDescription>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button variant="outline" disabled={exitBusy || pending} onClick={() => answerExit("stay")}>
+                  Stay in activity
+                </Button>
+                <Button disabled={exitBusy || pending} onClick={() => answerExit("leave", exitDestination.current ?? "home")}>
+                  Save score and leave
+                </Button>
+              </div>
+            </Alert>
+          )}
+
           {view.questions.map((q, index) => (
             <Card key={q.id}>
               <CardHeader>
@@ -172,7 +265,7 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
                 <CardDescription>{q.points} {q.points === 1 ? "point" : "points"}</CardDescription>
               </CardHeader>
               <CardContent>
-                <fieldset className="space-y-2">
+                <fieldset className="space-y-2" disabled={pending || exitBusy || expired}>
                   <legend className="sr-only">Choose one answer for question {index + 1}</legend>
                   {q.choices.map((c) => (
                     <label
@@ -184,7 +277,7 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
                         name={`question-${q.id}`}
                         value={c.id}
                         checked={answers[q.id] === c.id}
-                        onChange={() => setAnswers((a) => ({ ...a, [q.id]: c.id }))}
+                        onChange={() => selectAnswer(q.id, c.id)}
                         className="size-5 shrink-0 accent-primary"
                       />
                       <span className="text-sm">{c.choiceText}</span>
@@ -197,17 +290,17 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
 
           <Button
             className={`${CTA_CLASSES} h-12 w-full text-base`}
-            disabled={pending || view.questions.length === 0}
+            disabled={pending || exitBusy || expired || view.questions.length === 0}
             onClick={() => (unanswered > 0 ? setConfirming(true) : submit())}
           >
             {pending ? "Submitting…" : "Submit answers"}
           </Button>
           <p className="text-center text-xs text-muted-foreground">
-            You can submit once per attempt. Your answers are saved only when you submit.
+            You can submit once per attempt. Your score is also saved automatically when time runs out or you leave after an exit warning.
           </p>
 
           <ConfirmDialog
-            open={confirming}
+            open={confirming && !expired}
             onOpenChange={setConfirming}
             title="Submit with blank questions?"
             description={`${unanswered} ${unanswered === 1 ? "question is" : "questions are"} unanswered. Unanswered questions score zero. You cannot change your answers after submitting.`}
@@ -229,10 +322,8 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
               <li>The timer starts automatically when you press Start activity.</li>
               <li>Stay on this page while you answer.</li>
               <li>Leaving the page or switching tabs may trigger an exit warning.</li>
-              <li>The first time you leave, you must confirm whether you want to stay.</li>
-              <li>If you choose NO – Stay in Activity, you can continue. Leaving again automatically gives you a score of zero.</li>
-              <li>If you choose YES – Leave and Submit Zero, your attempt is scored zero at once.</li>
-              <li>Submit your answers before the time runs out, if the activity has a time limit.</li>
+              <li>The first attempt to go back or Home shows a warning. Leaving again submits your current answers.</li>
+              <li>If time runs out, your saved answers are submitted automatically.</li>
             </ol>
             <Button className={`${CTA_CLASSES} h-12 w-full text-base`} disabled={starting} onClick={startActivity}>
               {starting ? "Starting…" : "Start activity"}
@@ -270,23 +361,6 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
           </AlertDescription>
         </Alert>
       )}
-
-      <Dialog open={view.exitWarning === "pending"} onOpenChange={() => undefined}>
-        <DialogContent>
-          <DialogTitle className="text-lg font-semibold">Are you sure you want to leave this activity?</DialogTitle>
-          <DialogDescription className="mt-2 text-sm text-muted-foreground">
-            Leaving the activity will automatically give you a score of ZERO.
-          </DialogDescription>
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button variant="outline" disabled={exitBusy} onClick={() => answerExit("leave")}>
-              YES – Leave and Submit Zero
-            </Button>
-            <Button className={CTA_CLASSES} disabled={exitBusy} onClick={() => answerExit("stay")}>
-              NO – Stay in Activity
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {view.results.length > 0 && (
         <Card>

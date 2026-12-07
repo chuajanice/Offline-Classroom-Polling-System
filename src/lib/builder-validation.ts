@@ -132,14 +132,11 @@ export const joinInputSchema = z.object({
 });
 export type JoinInput = z.output<typeof joinInputSchema>;
 
-/** Exit-warning events reported by the student's browser (Stage 3). */
-export const exitEventInputSchema = z.object({
-  event: z.enum(["left", "stay", "leave"], { message: "Unknown exit event." }),
-});
-export type ExitEventInput = z.output<typeof exitEventInputSchema>;
-
 /** A student's answers. Unanswered questions are simply omitted (they score zero). */
+const attemptNumberSchema = z.union([z.literal(1), z.literal(2)]);
+
 export const submissionInputSchema = z.object({
+  attemptNumber: attemptNumberSchema.optional(),
   answers: z
     .array(
       z.object({
@@ -150,3 +147,11 @@ export const submissionInputSchema = z.object({
     .max(ACTIVITY_LIMITS.QUESTIONS_MAX, "Too many answers."),
 });
 export type SubmissionInput = z.output<typeof submissionInputSchema>;
+
+export const attemptDraftInputSchema = submissionInputSchema.required({ attemptNumber: true });
+export type AttemptDraftInput = z.output<typeof attemptDraftInputSchema>;
+
+export const exitEventInputSchema = submissionInputSchema.partial().extend({
+  event: z.enum(["left", "navigate", "stay", "leave"], { message: "Unknown exit event." }),
+});
+export type ExitEventInput = z.output<typeof exitEventInputSchema>;

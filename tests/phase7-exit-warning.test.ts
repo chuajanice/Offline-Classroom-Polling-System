@@ -1,4 +1,4 @@
-// Stage 3: exit warning and automatic zero, against MySQL.
+// Stage 3: exit warning and automatic submission, against MySQL.
 // Test rows use "phase7-" e-mails and are removed afterwards.
 import "dotenv/config";
 import { after, before, describe, it } from "node:test";
@@ -12,7 +12,7 @@ import { createClassroom } from "../src/services/classroom.service";
 import { createActivity, publishActivity } from "../src/services/activity.service";
 import { openActivity } from "../src/services/session.service";
 import { authorizeRetake } from "../src/services/results.service";
-import { getStudentActivity, joinActivity, recordExitEvent, startAttempt, submitAnswers } from "../src/services/student.service";
+import { getStudentActivity, joinActivity, recordExitEvent, saveAttemptDraft, startAttempt, submitAnswers } from "../src/services/student.service";
 
 const run = randomBytes(4).toString("hex");
 const PREFIX = "phase7-exitwarn-";
@@ -99,39 +99,36 @@ describe("exit warning (Stage 3)", () => {
     assert.equal((await submissionsFor(a.id, token)).length, 0);
   });
 
-  it("a second leave after NO zeroes the attempt once, and later events add nothing", async () => {
+  it("a second Back or Home saves and scores the latest selections once", async () => {
     const a = await openedActivity("Exit second");
     const token = await joined(a, "Exit Four", "E-004");
-    await recordExitEvent(a.id, token, "left", LATER);
-    await recordExitEvent(a.id, token, "stay", LATER);
-    const zeroed = await recordExitEvent(a.id, token, "left", LATER);
-    assert.equal(zeroed.outcome, "zeroed");
-    await recordExitEvent(a.id, token, "left", LATER);
-    await recordExitEvent(a.id, token, "leave", LATER);
-    const subs = await submissionsFor(a.id, token);
-    assert.equal(subs.length, 1);
-    assert.equal(Number(subs[0].score.toString()), 0);
-    assert.equal(Number(subs[0].maxScore.toString()), 3);
+    const choice = await prisma.choice.findFirstOrThrow({
+      where: { question: { activityId: a.id, points: 2 }, isCorrect: true },
+    });
+    const input = { attemptNumber: 1 as const, answers: [{ questionId: choice.questionId, choiceId: choice.id }] };
+    assert.equal((await recordExitEvent(a.id, token, "navigate", LATER, input)).outcome, "pending");
+    assert.equal((await submissionsFor(a.id, token)).length, 0);
+    assert.equal((await recordExitEvent(a.id, token, "navigate", LATER, input)).outcome, "saved");
+    assert.equal((await recordExitEvent(a.id, token, "left", LATER, input)).outcome, "ignored");
+
     const view = await getStudentActivity(a.id, token, LATER);
-    assert.deepEqual(view.zeroedAttempts, [1]);
+    assert.deepEqual(view.results.map(({ score, maxScore }) => [score, maxScore]), [[2, 3]]);
+    assert.deepEqual(view.zeroedAttempts, []);
   });
 
-  it("YES on the warning zeroes the attempt immediately", async () => {
+  it("confirming leave submits the saved draft when no newer answers were sent", async () => {
     const a = await openedActivity("Exit yes");
     const token = await joined(a, "Exit Five", "E-005");
+    const choice = await prisma.choice.findFirstOrThrow({
+      where: { question: { activityId: a.id, points: 2 }, isCorrect: true },
+    });
+    await saveAttemptDraft(a.id, token, {
+      attemptNumber: 1,
+      answers: [{ questionId: choice.questionId, choiceId: choice.id }],
+    }, LATER);
     await recordExitEvent(a.id, token, "left", LATER);
-    const r = await recordExitEvent(a.id, token, "leave", LATER);
-    assert.equal(r.outcome, "zeroed");
-    const subs = await submissionsFor(a.id, token);
-    assert.equal(subs.length, 1);
-    assert.equal(Number(subs[0].score.toString()), 0);
-  });
-
-  it("a zeroed attempt cannot be answered afterwards", async () => {
-    const a = await openedActivity("Exit closed attempt");
-    const token = await joined(a, "Exit Six", "E-006");
-    await recordExitEvent(a.id, token, "left", LATER);
-    await recordExitEvent(a.id, token, "leave", LATER);
+    assert.equal((await recordExitEvent(a.id, token, "leave", LATER)).outcome, "saved");
+    assert.equal(Number((await submissionsFor(a.id, token))[0].score), 2);
     await assert.rejects(
       submitAnswers(a.id, token, { answers: [] }, LATER),
       (e: unknown) => e instanceof AppError && e.code === "NO_ATTEMPT_LEFT",
@@ -154,7 +151,7 @@ describe("exit warning (Stage 3)", () => {
 
     await recordExitEvent(a.id, token, "left", LATER);
     const subs = await submissionsFor(a.id, token);
-    assert.equal(subs.length, 1, "attempt 1 stays zeroed and attempt 2 is not yet submitted");
+    assert.equal(subs.length, 1, "attempt 1 stays submitted and attempt 2 is not yet submitted");
   });
 
   it("rejects exit events from a token that does not belong to the activity", async () => {

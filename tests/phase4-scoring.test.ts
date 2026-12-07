@@ -10,8 +10,9 @@ import { AppError } from "../src/lib/errors";
 import type { ActivityInput } from "../src/lib/builder-validation";
 import { createClassroom } from "../src/services/classroom.service";
 import { createActivity, publishActivity } from "../src/services/activity.service";
+import { getActivityResults } from "../src/services/results.service";
 import { closeActivity, openActivity } from "../src/services/session.service";
-import { getStudentActivity, joinActivity, startAttempt, submitAnswers } from "../src/services/student.service";
+import { getStudentActivity, joinActivity, saveAttemptDraft, startAttempt, submitAnswers } from "../src/services/student.service";
 
 const run = randomBytes(4).toString("hex");
 /** Unique per file: parallel test files never delete each other's rows. */
@@ -160,14 +161,53 @@ describe("submitting answers", () => {
     assert.equal(result.score, 0);
   });
 
-  it("the student view reports time-up and hides the questions when the limit has passed", async () => {
+  it("auto-submits the stored draft at timeout and rejects answer changes at the deadline", async () => {
     const a = await openedActivity("Time up view", { durationMinutes: 5 });
     const token = await student(a, "Viewer Kid");
-    await getStudentActivity(a.id, token, WINDOW_START);
     await startAttempt(a.id, token, WINDOW_START);
-    const view = await getStudentActivity(a.id, token, new Date("2030-03-01T08:10:00Z"));
-    assert.equal(view.attempt.state, "timeUp");
-    assert.equal(view.questions.length, 0);
+    const draft = { attemptNumber: 1 as const, answers: [{ questionId: a.q.capital, choiceId: a.q.paris }] };
+    await saveAttemptDraft(a.id, token, draft, WINDOW_START);
+    assert.deepEqual((await getStudentActivity(a.id, token, WINDOW_START)).savedAnswers, draft.answers);
+
+    const deadline = new Date("2030-03-01T08:05:00Z");
+    await assert.rejects(
+      saveAttemptDraft(a.id, token, { ...draft, answers: [] }, deadline),
+      isStatus(409, "ACTIVITY_CLOSED"),
+    );
+    const views = await Promise.all([getStudentActivity(a.id, token, deadline), getStudentActivity(a.id, token, deadline)]);
+    for (const view of views) {
+      assert.equal(view.attempt.state, "finished");
+      assert.equal(view.questions.length, 0);
+      assert.deepEqual(view.results.map(({ score, maxScore }) => [score, maxScore]), [[2, 3]]);
+    }
+    const submission = await prisma.submission.findFirstOrThrow({
+      where: { participant: { activityId: a.id } },
+      include: { answers: true },
+    });
+    assert.equal(submission.answers[0].selectedChoiceId, a.q.paris);
+  });
+
+  it("auto-submits a started attempt at scheduled close, including a blank attempt", async () => {
+    const a = await openedActivity("Scheduled auto-submit");
+    const token = await student(a, "Last Student");
+    await startAttempt(a.id, token, WINDOW_START);
+    const view = await getStudentActivity(a.id, token, new Date("2030-03-01T09:00:00Z"));
+    assert.equal(view.attempt.state, "closed");
+    assert.deepEqual(view.results.map(({ score, maxScore }) => [score, maxScore]), [[0, 3]]);
+  });
+
+  it("includes expired drafts in instructor results even if the student never reloads", async () => {
+    const a = await openedActivity("Offline student", { durationMinutes: 5 });
+    const token = await student(a, "Offline Student");
+    await startAttempt(a.id, token, WINDOW_START);
+    await saveAttemptDraft(a.id, token, {
+      attemptNumber: 1,
+      answers: [{ questionId: a.q.sum, choiceId: a.q.four }],
+    }, WINDOW_START);
+
+    const results = await getActivityResults(owner, a.id, new Date("2030-03-01T08:05:00Z"));
+    assert.equal(results.summary.submittedCount, 1);
+    assert.equal(results.participants[0].currentResult?.score, 1);
   });
 
   it("after submitting, the view shows the result and no questions", async () => {

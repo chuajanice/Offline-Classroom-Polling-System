@@ -1,4 +1,4 @@
-// POST /api/student/activities/:id/exit-events  { event: "left" | "stay" | "leave" }
+// POST /api/student/activities/:id/exit-events  { event, attemptNumber, answers? }
 // Records the exit warning for the participant's current attempt. The server decides the outcome.
 import { assertSameOrigin, errorResponse, jsonOk, readJsonBody } from "@/lib/api";
 import { exitEventInputSchema, parseDottedOrThrow, parseIdParam } from "@/lib/builder-validation";
@@ -14,7 +14,7 @@ export async function POST(request: Request, { params }: Context) {
     const token = await readParticipantToken(activityId);
     await authenticateParticipant(activityId, token);
     const input = parseDottedOrThrow(exitEventInputSchema, await readJsonBody(request));
-    return jsonOk({ result: await recordExitEvent(activityId, token, input.event) });
+    return jsonOk({ result: await recordExitEvent(activityId, token, input.event, new Date(), input) });
   } catch (error) {
     return errorResponse(error);
   }

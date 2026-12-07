@@ -3,7 +3,7 @@
 // participant token in their browser's cookie (stored hashed).
 //
 // Rules enforced here, on the server:
-//  - a join or submission is accepted only while the activity is OPEN and its deadline has not passed
+//  - answers are accepted only before the deadline; expiry submits the last saved draft
 //  - the activity row is locked during join and submit, so nothing can slip in after closing
 //    and two submissions for one attempt cannot both succeed
 //  - a token authenticates only the activity it was issued for
@@ -15,7 +15,8 @@ import { hashSessionToken, generateSessionToken } from "@/lib/security";
 import { checkDisplayName } from "@/lib/student-name";
 import { checkStudentId } from "@/lib/student-id";
 import { isWellFormedSessionCode, normalizeSessionCode } from "@/lib/session-code";
-import type { JoinInput, SubmissionInput } from "@/lib/builder-validation";
+import { submissionInputSchema, type AttemptDraftInput, type JoinInput, type SubmissionInput } from "@/lib/builder-validation";
+import { Prisma } from "@/generated/prisma/client";
 import { closeIfDeadlinePassed } from "./lifecycle";
 import { attemptDeadline, planAttempt, scoreAnswers } from "@/lib/attempt-rules";
 import { decideExit, type ExitEvent, type ExitOutcome } from "@/lib/exit-rules";
@@ -222,8 +223,8 @@ export async function submitAnswers(
       activity.maxAttempts,
       retake,
     );
-    if (!plan.available) {
-      throw new AppError(409, "NO_ATTEMPT_LEFT", "You have already submitted every attempt you are allowed.");
+    if (!plan.available || (input.attemptNumber !== undefined && input.attemptNumber !== plan.attemptNumber)) {
+      throw new AppError(409, "NO_ATTEMPT_LEFT", "This attempt is no longer available.");
     }
 
     // The start row is normally created when the questions were first shown. If it is missing, start now.
@@ -233,47 +234,159 @@ export async function submitAnswers(
       update: {},
     });
     const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.scheduledClosesAt);
-    if (deadline && now.getTime() > deadline.getTime()) {
+    if (deadline && now.getTime() >= deadline.getTime()) {
       throw new AppError(409, "TIME_UP", "Your time is up. Your answers were not saved.");
     }
 
-    const scored = scoreAnswers(activity.questions, input.answers);
-    const submission = await tx.submission.create({
-      data: {
-        participantId: participant.id,
-        attemptNumber: plan.attemptNumber,
-        score: scored.score,
-        maxScore: scored.maxScore,
-        submittedAt: wholeSecond(now),
-      },
-      select: { id: true, submittedAt: true },
-    });
-    if (scored.rows.length > 0) {
-      await tx.submissionAnswer.createMany({
-        data: scored.rows.map((r) => ({
-          submissionId: submission.id,
-          questionId: r.questionId,
-          selectedChoiceId: r.choiceId,
-          isCorrect: r.isCorrect,
-          awardedPoints: r.awardedPoints,
-        })),
-      });
-    }
-    if (plan.attemptNumber === 2) {
-      await tx.retakeAuthorization.update({
-        where: { participantId: participant.id },
-        data: { usedAt: wholeSecond(now) },
-      });
-    }
+    return writeSubmission(tx, participant.id, plan.attemptNumber, scoreAnswers(activity.questions, input.answers), now);
+  });
+}
 
-    return {
-      attemptNumber: plan.attemptNumber,
+async function writeSubmission(
+  tx: Tx,
+  participantId: number,
+  attemptNumber: number,
+  scored: ReturnType<typeof scoreAnswers>,
+  now: Date,
+): Promise<ResultDto> {
+  const submission = await tx.submission.create({
+    data: {
+      participantId,
+      attemptNumber,
       score: scored.score,
       maxScore: scored.maxScore,
-      percentage: percentOf(scored.score, scored.maxScore),
-      submittedAt: submission.submittedAt.toISOString(),
-    };
+      submittedAt: wholeSecond(now),
+    },
+    select: { id: true, submittedAt: true },
   });
+  if (scored.rows.length > 0) {
+    await tx.submissionAnswer.createMany({
+      data: scored.rows.map((r) => ({
+        submissionId: submission.id,
+        questionId: r.questionId,
+        selectedChoiceId: r.choiceId,
+        isCorrect: r.isCorrect,
+        awardedPoints: r.awardedPoints,
+      })),
+    });
+  }
+  await tx.attemptStart.update({
+    where: { participantId_attemptNumber: { participantId, attemptNumber } },
+    data: { draftAnswers: Prisma.DbNull },
+  });
+  if (attemptNumber === 2) {
+    await tx.retakeAuthorization.update({
+      where: { participantId },
+      data: { usedAt: wholeSecond(now) },
+    });
+  }
+
+  return {
+    attemptNumber,
+    score: scored.score,
+    maxScore: scored.maxScore,
+    percentage: percentOf(scored.score, scored.maxScore),
+    submittedAt: submission.submittedAt.toISOString(),
+  };
+}
+
+function readDraft(draftAnswers: Prisma.JsonValue): SubmissionInput["answers"] {
+  const draft = submissionInputSchema.safeParse({ answers: draftAnswers });
+  return draft.success ? draft.data.answers : [];
+}
+
+function scoringQuestions(tx: Tx, activityId: number) {
+  return tx.question.findMany({
+    where: { activityId },
+    select: { id: true, points: true, choices: { select: { id: true, isCorrect: true } } },
+  });
+}
+
+export async function saveAttemptDraft(
+  activityId: number,
+  token: string | undefined,
+  input: AttemptDraftInput,
+  now: Date = new Date(),
+): Promise<void> {
+  const participant = await authenticateParticipant(activityId, token);
+  await prisma.$transaction(async (tx) => {
+    await lockActivity(tx, activityId);
+    const activity = await tx.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: { status: true, archivedAt: true, durationMinutes: true, scheduledClosesAt: true },
+    });
+    const key = { participantId_attemptNumber: { participantId: participant.id, attemptNumber: input.attemptNumber } };
+    const start = await tx.attemptStart.findUnique({ where: key });
+    if (!start || await tx.submission.findUnique({ where: key, select: { id: true } })) {
+      throw new AppError(409, "NO_ATTEMPT_LEFT", "This attempt is no longer available.");
+    }
+    const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.scheduledClosesAt);
+    if (activity.status !== "OPEN" || activity.archivedAt || (deadline && now >= deadline)) {
+      throw new AppError(409, "ACTIVITY_CLOSED", "This attempt is no longer accepting answers.");
+    }
+
+    scoreAnswers(await scoringQuestions(tx, activityId), input.answers);
+    await tx.attemptStart.update({ where: key, data: { draftAnswers: input.answers } });
+  });
+}
+
+async function finalizeExpiredAttempt(
+  activityId: number,
+  participantId: number,
+  attemptNumber: number,
+  now: Date,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    await lockActivity(tx, activityId);
+    const key = { participantId_attemptNumber: { participantId, attemptNumber } };
+    if (await tx.submission.findUnique({ where: key, select: { id: true } })) return true;
+
+    const activity = await tx.activity.findUniqueOrThrow({
+      where: { id: activityId },
+      select: { status: true, archivedAt: true, closedAt: true, durationMinutes: true, scheduledClosesAt: true },
+    });
+    const closedOnSchedule = activity.closedAt !== null &&
+      activity.closedAt.getTime() === activity.scheduledClosesAt?.getTime();
+    if (activity.archivedAt || (activity.status !== "OPEN" && !closedOnSchedule)) return false;
+
+    const start = await tx.attemptStart.findUnique({ where: key });
+    if (!start) return false;
+    const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.scheduledClosesAt);
+    if (!deadline || now < deadline) return false;
+
+    const scored = scoreAnswers(await scoringQuestions(tx, activityId), readDraft(start.draftAnswers));
+    await writeSubmission(tx, participantId, attemptNumber, scored, now);
+    return true;
+  });
+}
+
+/** Catches up expired attempts when results are opened while student devices are offline. */
+export async function finalizeActivityTimeouts(
+  activity: { id: number; durationMinutes: number | null; scheduledClosesAt: Date | null },
+  now: Date,
+): Promise<void> {
+  const scheduledEnd = activity.scheduledClosesAt;
+  const latestExpiredStart = scheduledEnd && now >= scheduledEnd
+    ? scheduledEnd
+    : activity.durationMinutes !== null
+      ? new Date(now.getTime() - activity.durationMinutes * 60_000)
+      : null;
+  if (!latestExpiredStart) return;
+
+  const attempts = await prisma.attemptStart.findMany({
+    where: {
+      participant: { activityId: activity.id },
+      startedAt: { lte: latestExpiredStart },
+      OR: [1, 2].map((attemptNumber) => ({
+        attemptNumber,
+        participant: { submissions: { none: { attemptNumber } } },
+      })),
+    },
+    select: { participantId: true, attemptNumber: true },
+  });
+  for (const attempt of attempts) {
+    await finalizeExpiredAttempt(activity.id, attempt.participantId, attempt.attemptNumber, now);
+  }
 }
 
 const wholeSecond = (d: Date) => new Date(Math.floor(d.getTime() / 1000) * 1000);
@@ -298,6 +411,8 @@ export type StudentActivityDto = {
     deadline: string | null;
   };
   results: ResultDto[];
+  serverNow: string;
+  savedAnswers: SubmissionInput["answers"];
   /** Stage 3. "pending": the student must answer the exit warning. "stayed": NO was chosen on this attempt. */
   exitWarning: "none" | "pending" | "stayed";
   /** Attempt numbers that were automatically scored zero because the student left the activity. */
@@ -312,10 +427,7 @@ export type StudentActivityDto = {
   }>;
 };
 
-/**
- * The student's view. Starting the attempt is recorded here, when the
- * questions are first shown: the time limit then runs from that moment.
- */
+/** Fetches the student view and finalizes an expired attempt from its last saved draft. */
 export async function getStudentActivity(activityId: number, token: string | undefined, now: Date = new Date()): Promise<StudentActivityDto> {
   const participant = await authenticateParticipant(activityId, token);
   await closeIfDeadlinePassed(activityId, now);
@@ -384,32 +496,36 @@ export async function getStudentActivity(activityId: number, token: string | und
     },
     participant: { displayName: participant.displayName },
     results,
+    serverNow: now.toISOString(),
+    savedAnswers: [],
     exitWarning: "none" as const,
     zeroedAttempts: zeroed.map((z) => z.attemptNumber),
   };
-
-  if (row.status !== "OPEN") {
-    return { ...base, attempt: { state: "closed", number: null, deadline: null }, questions: [] };
-  }
 
   const plan = planAttempt(
     submissions.map((s) => s.attemptNumber),
     row.maxAttempts,
     retake,
   );
+  const start = plan.available ? await prisma.attemptStart.findUnique({
+    where: { participantId_attemptNumber: { participantId: participant.id, attemptNumber: plan.attemptNumber } },
+  }) : null;
+  const deadline = start && attemptDeadline(start.startedAt, row.durationMinutes, row.scheduledClosesAt);
+
+  if (plan.available && deadline && now >= deadline) {
+    if (await finalizeExpiredAttempt(activityId, participant.id, plan.attemptNumber, now)) {
+      return getStudentActivity(activityId, token, now);
+    }
+  }
+  if (row.status !== "OPEN") {
+    return { ...base, attempt: { state: "closed", number: null, deadline: null }, questions: [] };
+  }
   if (!plan.available) {
     return { ...base, attempt: { state: "finished", number: null, deadline: null }, questions: [] };
   }
-
-  // Stage 9: the clock starts only when the student presses Start (startAttempt). Showing the
-  // instructions must not start the timer, so no attempt-start row is created here.
-  const start = await prisma.attemptStart.findUnique({
-    where: { participantId_attemptNumber: { participantId: participant.id, attemptNumber: plan.attemptNumber } },
-  });
   if (!start) {
     return { ...base, attempt: { state: "instructions", number: plan.attemptNumber, deadline: null }, questions: [] };
   }
-  const deadline = attemptDeadline(start.startedAt, row.durationMinutes, row.scheduledClosesAt);
 
   const exitWarning: "none" | "pending" | "stayed" =
     start.exitStage === 1 ? (start.exitDecision === "STAY" ? "stayed" : "pending") : "none";
@@ -420,6 +536,7 @@ export async function getStudentActivity(activityId: number, token: string | und
   return {
     ...base,
     exitWarning,
+    savedAnswers: readDraft(start.draftAnswers),
     attempt: { state: "ready", number: plan.attemptNumber, deadline: deadline ? deadline.toISOString() : null },
     questions: row.questions,
   };
@@ -429,20 +546,13 @@ export async function getStudentActivity(activityId: number, token: string | und
 
 export type ExitEventResult = { outcome: ExitOutcome; attemptNumber: number | null };
 
-/**
- * Records one exit-warning event for the participant's current attempt.
- *
- * Runs inside the activity lock, so events cannot race each other. The decision itself
- * is made by decideExit(). An automatic zero is written in the same transaction as the
- * warning state, so the attempt can never be half zeroed. Once an attempt has a
- * submission, planAttempt() no longer offers it, so repeated events cannot zero twice
- * and cannot consume a retake.
- */
+/** Records a warning or scores the attempt under the same lock as manual submissions. */
 export async function recordExitEvent(
   activityId: number,
   token: string | undefined,
   event: ExitEvent,
   now: Date = new Date(),
+  input: Partial<SubmissionInput> = {},
 ): Promise<ExitEventResult> {
   const participant = await authenticateParticipant(activityId, token);
   await closeIfDeadlinePassed(activityId, now);
@@ -452,20 +562,22 @@ export async function recordExitEvent(
 
     const activity = await tx.activity.findUniqueOrThrow({
       where: { id: activityId },
-      select: { status: true, archivedAt: true, maxAttempts: true, durationMinutes: true, scheduledClosesAt: true },
+      select: { status: true, archivedAt: true, closedAt: true, maxAttempts: true, durationMinutes: true, scheduledClosesAt: true },
     });
-    const closed =
-      activity.status !== "OPEN" ||
-      activity.archivedAt !== null ||
-      (activity.scheduledClosesAt !== null && now.getTime() >= activity.scheduledClosesAt.getTime());
-    if (closed) return { outcome: "ignored" as const, attemptNumber: null };
+    const closedOnSchedule = activity.closedAt !== null &&
+      activity.closedAt.getTime() === activity.scheduledClosesAt?.getTime();
+    if (activity.archivedAt || (activity.status !== "OPEN" && !closedOnSchedule)) {
+      return { outcome: "ignored" as const, attemptNumber: null };
+    }
 
     const [submissions, retake] = await Promise.all([
       tx.submission.findMany({ where: { participantId: participant.id }, select: { attemptNumber: true } }),
       tx.retakeAuthorization.findUnique({ where: { participantId: participant.id }, select: { usedAt: true } }),
     ]);
     const plan = planAttempt(submissions.map((s) => s.attemptNumber), activity.maxAttempts, retake);
-    if (!plan.available) return { outcome: "ignored" as const, attemptNumber: null };
+    if (!plan.available || (input.attemptNumber !== undefined && input.attemptNumber !== plan.attemptNumber)) {
+      return { outcome: "ignored" as const, attemptNumber: null };
+    }
 
     // Stage 9: an exit event before the attempt is started is ignored, so it cannot start the clock.
     const start = await tx.attemptStart.findUnique({
@@ -473,16 +585,21 @@ export async function recordExitEvent(
     });
     if (!start) return { outcome: "ignored" as const, attemptNumber: plan.attemptNumber };
     const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.scheduledClosesAt);
-    // Once time is up, the attempt already ends on its own; nothing more to record.
-    if (deadline && now.getTime() >= deadline.getTime()) {
-      return { outcome: "ignored" as const, attemptNumber: plan.attemptNumber };
+    if (deadline && now >= deadline) {
+      const scored = scoreAnswers(await scoringQuestions(tx, activityId), readDraft(start.draftAnswers));
+      await writeSubmission(tx, participant.id, plan.attemptNumber, scored, now);
+      return { outcome: "saved" as const, attemptNumber: plan.attemptNumber };
     }
 
     const { outcome, change } = decideExit(start.exitStage, start.exitDecision, event);
     const key = { participantId_attemptNumber: { participantId: participant.id, attemptNumber: plan.attemptNumber } };
 
-    if (change.zero) {
-      await zeroAttempt(tx, participant.id, activityId, plan.attemptNumber, now);
+    if (change.submit) {
+      const scored = scoreAnswers(
+        await scoringQuestions(tx, activityId),
+        input.answers ?? readDraft(start.draftAnswers),
+      );
+      await writeSubmission(tx, participant.id, plan.attemptNumber, scored, now);
     } else if (change.warnedNow || change.decision) {
       await tx.attemptStart.update({
         where: key,
@@ -495,23 +612,6 @@ export async function recordExitEvent(
 
     return { outcome, attemptNumber: plan.attemptNumber };
   });
-}
-
-/** Writes a zero-score submission for this attempt. Called only inside the locked transaction above. */
-async function zeroAttempt(tx: Tx, participantId: number, activityId: number, attemptNumber: 1 | 2, now: Date) {
-  const questions = await tx.question.findMany({ where: { activityId }, select: { points: true } });
-  const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
-
-  await tx.submission.create({
-    data: { participantId, attemptNumber, score: 0, maxScore, submittedAt: wholeSecond(now) },
-  });
-  await tx.attemptStart.update({
-    where: { participantId_attemptNumber: { participantId, attemptNumber } },
-    data: { exitStage: 2 },
-  });
-  if (attemptNumber === 2) {
-    await tx.retakeAuthorization.update({ where: { participantId }, data: { usedAt: wholeSecond(now) } });
-  }
 }
 
 /**
