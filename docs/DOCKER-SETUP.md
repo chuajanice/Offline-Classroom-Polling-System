@@ -49,7 +49,7 @@ By default, Compose publishes port 3000 for the classroom and binds port 3001 to
 | `docker/entrypoint.sh` | Runs `npx prisma migrate deploy`, then starts `server.mjs`. |
 | `docker.py` | Checks prerequisites and runs Compose commands. Its `doctor` command checks the LAN configuration. |
 
-`server.mjs` reads `LAN_IP` only to print the LAN URL in its startup log. It listens on `0.0.0.0`, which means all container interfaces; `LAN_IP` does not choose the listen address. `docker.py` also uses `LAN_IP` for diagnostics: `up` prints it, and `doctor` validates it, tests a connection to it, and checks whether the certificate Subject Alternative Names (SANs) include it. The project does not generate certificates; creating them with mkcert is a manual setup step.
+`server.mjs` reads `LAN_IP` only to print the LAN URL in its startup log. It listens on `0.0.0.0`, which means all container interfaces; `LAN_IP` does not choose the listen address. `docker.py` also uses `LAN_IP` for diagnostics: `up` prints it, and `doctor` validates it, tests a connection to it, and checks whether the certificate Subject Alternative Names (SANs) include it. Generate the HTTPS server certificates with mkcert during setup.
 
 ## 2. Prerequisites
 
@@ -241,7 +241,7 @@ Success looks like: the `Localhost` check reports **reachable**.
 - On the same laptop, open `https://localhost:3000`.
 - On another device on the same Wi-Fi, open `https://<LAN_IP>:3000` after configuring WSL networking and the firewall in [Section 5](#5-wsl-networking-and-windows-firewall).
 
-Use **`https://`**. The server is HTTPS; typing only a host and port can lead the browser to try HTTP.
+Share the full **`https://`** classroom URL. The classroom and administrator browser ports accept TLS only. A direct plain-HTTP request receives no application response. Port 3002 is reserved for the private loopback enrollment listener and is not published by Compose.
 
 Success looks like: the Pollify join page appears at `https://localhost:3000`.
 
@@ -355,7 +355,7 @@ python3 docker.py up
 
 ## 7. Certificates
 
-The project does not generate certificates. mkcert creates a local certificate and key; the certificate's Subject Alternative Name list must include every IP address or host name people will use, such as localhost and the current `<LAN_IP>`. A certificate made for an older Wi-Fi address will not match a new address.
+mkcert creates a local HTTPS certificate and key; the certificate's Subject Alternative Name list must include every IP address or host name people will use, such as localhost and the current `<LAN_IP>`. A certificate made for an older Wi-Fi address will not match a new address.
 
 To inspect the certificate SANs, run this in Ubuntu from the repository root. This command only reads the certificate:
 

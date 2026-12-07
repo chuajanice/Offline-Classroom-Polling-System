@@ -6,9 +6,11 @@
 **/*.tsbuildinfo
 .git
 docker.env
-certificates
-**/certificates
-**/ca
+/certificates
+/apps/admin/certificates
+/apps/admin/ca
 **/*.log
 build-output.txt
 pdf-test-output.txt
+
+/tests

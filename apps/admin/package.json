@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3001",
+    "dev": "node server.mjs --dev",
     "build": "next build",
     "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --test-reporter=spec tests/**/*.test.ts",
+    "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "db:generate": "prisma generate --schema ../../prisma/schema.prisma",
     "seed:admin": "tsx scripts/seed-admin.ts",
     "ca:create": "tsx scripts/create-device-ca.ts",

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node server.mjs --dev",
     "build": "next build",
     "start": "node server.mjs",
     "lint": "eslint",
@@ -14,8 +14,8 @@
     "db:status": "prisma migrate status",
     "db:studio": "prisma studio",
     "db:verify": "tsx scripts/verify-phase1.ts",
-    "test": "tsx --test --test-reporter=spec tests/**/*.test.ts",
-    "test:unit": "tsx --test --test-reporter=spec tests/unit/**/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 --test-reporter=spec \"tests/**/*.test.ts\"",
+    "test:unit": "node --import tsx --test --test-reporter=spec \"tests/unit/**/*.test.ts\"",
     "smoke:auth": "node scripts/smoke-auth.mjs"
   },
   "dependencies": {

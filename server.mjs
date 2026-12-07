@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import next from "next";
 
-const hostname = "0.0.0.0";
+const dev = process.argv.includes("--dev");
+const hostname = dev ? "127.0.0.1" : "0.0.0.0";
 const port = Number(process.env.PORT) || 3000;
-const dev = false;
 
 const certificatesDirectory = join(process.cwd(), "certificates");
 
@@ -46,7 +46,7 @@ async function startServer() {
   }).listen(port, hostname, () => {
     console.log(`Pollify HTTPS server running at:`);
     console.log(`  Local: https://localhost:${port}`);
-    console.log(`  LAN:   https://${process.env.LAN_IP || "set LAN_IP"}:${port}`);
+    if (!dev && process.env.LAN_IP) console.log(`  LAN:   https://${process.env.LAN_IP}:${port}`);
   });
 }
 

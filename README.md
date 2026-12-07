@@ -1,36 +1,15 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pollify
 
-## Getting Started
+Pollify runs classroom activities over trusted HTTPS on a local network. It includes a classroom app for instructors and students and a separate administrator console.
 
-First, run the development server:
+## Run on the classroom network
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Follow the [Docker setup guide](docs/DOCKER-SETUP.md) to configure MySQL, prepare the mkcert certificates, and start both apps with Docker Compose. Share the classroom HTTPS URL with users after the public mkcert root certificate is trusted on their devices.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Local development
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Install dependencies in the repository root and in `apps/admin`, configure each app's environment, and generate the Prisma clients as described in the [database setup](README-PHASE1.md) and [admin guide](docs/admin/README.md). Use the HTTPS certificate filenames in the [Docker guide](docs/DOCKER-SETUP.md#33-create-the-https-certificates). For native development, place the classroom pair in `certificates/` and the administrator pair in `apps/admin/certificates/`, or point `ADMIN_CERT_DIR` at the administrator pair.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run `npm run dev` in each app’s folder. Development listens on loopback over HTTPS at `https://localhost:3000` and `https://localhost:3001/admin/login`. Use Compose or the production HTTPS start commands for access from other devices.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See the [administrator guide](docs/admin/README.md) for instructor accounts, device enrollment, and audit logs.
