@@ -16,14 +16,14 @@ Status of the 191 specifications in the **UI functions** sheet of Pollify-Test-S
 
 | Result | Classroom | Admin | Total |
 |---|---:|---:|---:|
-| **PASS** | 124 | 48 | 172 |
-| **PARTIAL** | 1 | 5 | 6 |
-| **BLOCKED** | 6 | 5 | 11 |
+| **PASS** | 124 | 54 | 178 |
+| **PARTIAL** | 1 | 4 | 5 |
+| **BLOCKED** | 6 | 0 | 6 |
 | **N/A (never rendered)** | 2 | 0 | 2 |
 | **FAIL** | 0 | 0 | 0 |
 | **Total** | 133 | 58 | 191 |
 
-172 pass, 6 are partial (only part of the expected result could be observed), 2 cannot be verified because the component is rendered by no page, and 11 are blocked by the deployment (6 Classroom, 5 Admin). No case is recorded as failing.
+178 pass, 5 are partial (only part of the expected result could be observed), 2 cannot be verified because the component is rendered by no page, and 6 are blocked by the deployment (all Classroom). No case is recorded as failing.
 
 Legend: **PASS** observed working; **PARTIAL** only part of the expected result was verified; **BLOCKED** cannot be exercised in this environment (reason given); **N/A** exported but never rendered, so there is nothing to observe; **FAIL** observed broken.
 
@@ -43,12 +43,12 @@ Each student/administrator session ran in its own Chrome profile, so cookies sta
 
 ## 3. Environment findings (cause of every BLOCKED case)
 
-**3.1 Administrator deployment.** The console runs from a Docker Compose image built on **2026-12-03 21:09**. Its database now has all 13 migrations applied and the first administrator (`admin@pollify.local`) was seeded with the owner's password, so sign-in and every panel page work. Two gaps remain:
+**3.1 Administrator deployment.** The console runs from the Docker Compose image. Its database has all 13 migrations applied and the first administrator (`admin@pollify.local`) was seeded, so sign-in and every panel page work.
 
-1. the running build predates `apps/admin/src/app/admin/(panel)/certificates/page.tsx`, so **/admin/certificates returns 404** even though the page exists in the repository (U-137, U-138, U-139);
-2. the device certificate authority was never created - `/var/lib/pollify/ca` in the admin container is empty - so no certificate can be issued, and therefore the revoke button (U-165, U-166) never renders. Issuing shows only its error path (U-163, U-164).
+`/admin/certificates`, the certificate issue endpoint and the revoke endpoint used to answer 404 in every build, and the cause was **not** an outdated image: `.dockerignore` listed `certificates` and `**/certificates`, and those patterns exclude **every** directory with that name from the build context - including `apps/admin/src/app/admin/(panel)/certificates` and `apps/admin/src/app/api/admin/certificates`. Narrowing the entries to `/certificates` (the TLS material) and `/apps/admin/certificates`, then rebuilding, put the page and both routes into the image.
 
-Rebuilding the admin image and running `npm run ca:create` once (the CA passphrase is already configured) would make all five testable.
+The device certificate authority has since been created (`npm run ca:create`; `/var/lib/pollify/ca` holds `device-ca-cert.pem` and `device-ca.key.enc`), so certificates can be issued and revoked. The feature expects an ACTIVE device and an **ECDSA P-256** CSR whose CN equals the device identifier, issues a 365-day certificate and revokes the device's previous certificate in the same transaction.
+
 
 **3.2 Two MySQL instances.** The repository `.env` points at the Windows MySQL service (127.0.0.1:3306), while the running applications use the compose `db` container inside WSL. This is why accounts and data created on the Windows database were invisible to the app (and earlier fixtures could not be found). For that reason every result is evidenced through the applications themselves (UI, API, network, storage) and through the compose database, never through the `.env` database.
 
@@ -62,9 +62,8 @@ Rebuilding the admin image and running `npm run ca:create` once (the CA passphra
 | U-018 | PARTIAL | Dashboard data resolves in the same frame, so its loading.tsx skeleton was never captured; the same Skeleton was seen on three sibling routes. |
 | U-091 | PASS | history.back() posted the exit event and the server zeroed the attempt (0/6 in the results API); the banner did not repaint before the snapshot, so the persisted state is the evidence. |
 | U-111, U-113 | N/A | AlertTitle / AlertAction are exported but rendered by no page. |
-| U-136, U-145, U-151 | PARTIAL | The pagination link helpers build correct query strings, but the datasets hold 3 accounts, 1 device and 20 audit rows, so only one page exists and Previous/Next never render. |
-| U-163, U-164 | PARTIAL | The issue panel and its error path work; a successful issuance is impossible without an initialised CA. |
-| U-137, U-138, U-139, U-165, U-166 | BLOCKED | /admin/certificates is missing from the deployed admin build (404) and no certificate can exist (CA not created). |
+| U-136, U-139, U-145, U-151 | PARTIAL | The pagination link helpers build correct query strings, but every dataset here (3 accounts, 1 device, 20 audit rows, 3 certificates) fits on one page, so Previous/Next never render and the links could not be exercised. |
+| U-137, U-138, U-163, U-164, U-165, U-166 | **PASS (was BLOCKED)** | After fixing `.dockerignore`, rebuilding the admin image and creating the CA, the certificates page and both endpoints work: a certificate was issued from a real ECDSA P-256 CSR (serial 064946295fc78946...), replacing an earlier one (which became "Revoked - Replaced by a newer certificate"), and the last active certificate was revoked with a reason. |
 
 ## 5. All 191 cases
 
@@ -206,9 +205,9 @@ Rebuilding the admin image and running `npm run ca:create` once (the CA passphra
 | U-134 | Admin | formatDate | apps/admin/src/app/admin/(panel)/audit-logs/page.tsx | Matching events appear in order with no passwords, private keys or raw tokens. | **PASS** | formatDate rendered "Dec 6, 2026, 5:41:07 PM" style values, and rows are strictly newest-first (every timestamp parses and the sequence is non-increasing). |
 | U-135 | Admin | AuditLogsPage | apps/admin/src/app/admin/(panel)/audit-logs/page.tsx | Matching events appear in order with no passwords, private keys or raw tokens. | **PASS** | AuditLogsPage: 6-column table (When, Event, Actor, Target, Details, IP address), "N entries found", event filter with 10 known actions, date range filters; a future range shows "No audit entries match these filters." |
 | U-136 | Admin | pageHref | apps/admin/src/app/admin/(panel)/audit-logs/page.tsx | Matching events appear in order with no passwords, private keys or raw tokens. | **PARTIAL** | pageHref builds ?action=&from=&to=&page= links, but the table fits on one page here, so Previous/Next never render. ?page=2 still works and shows the empty state; the link generator itself could not be exercised. |
-| U-137 | Admin | formatDate | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **BLOCKED** | The deployed admin image (built 2026-12-03 21:09) has no /admin/certificates route (404), so this page's formatDate cannot be observed. The page exists in the repository source. |
-| U-138 | Admin | CertificatesPage | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **BLOCKED** | Same 404: the certificates page is not part of the running build, so its status display and revocation flow cannot be exercised. |
-| U-139 | Admin | pageHref | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **BLOCKED** | Same 404: the certificates pageHref cannot be exercised. |
+| U-137 | Admin | formatDate | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **PASS** | formatDate rendered the Issued and Expires columns as "Dec 6, 2026" style dates on every row of the certificates table. |
+| U-138 | Admin | CertificatesPage | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **PASS** | CertificatesPage showed "3 certificates found" with headers Device/Serial/Issued/Expires/Status/Actions, an Active row plus Revoked rows carrying their reasons, and ?status=revoked returned only revoked rows, which no longer offer a Revoke button. |
+| U-139 | Admin | pageHref | apps/admin/src/app/admin/(panel)/certificates/page.tsx | Display matches effective status. Revocation persists with reason. | **PARTIAL** | pageHref builds ?status=&page= links, but three certificates fit on one page so Previous/Next never render; ?page=2 still renders the empty state. The link generator itself remains unexercised. |
 | U-140 | Admin | AdminDashboardPage | apps/admin/src/app/admin/(panel)/dashboard/page.tsx | Cards and recent events correspond to the persisted states. | **PASS** | Dashboard: "Welcome, System Administrator", four StatCards (Total 3 / Active 3 / Inactive 0 / Active admin sessions) matching the database, recent events with ADMIN_LOGIN and INSTRUCTOR_* entries, Database Connected, Application Running, server time. |
 | U-141 | Admin | formatDate | apps/admin/src/app/admin/(panel)/devices/[id]/page.tsx | Actions are shown according to state and history records the changes. | **PASS** | Device detail rendered Identity verified / Registered / Last changed with locale timestamps and the History list (DEVICE_REGISTERED, DEVICE_DEACTIVATED, DEVICE_ACTIVATED). |
 | U-142 | Admin | DeviceDetailPage | apps/admin/src/app/admin/(panel)/devices/[id]/page.tsx | Actions are shown according to state and history records the changes. | **PASS** | DeviceDetailPage showed Status/Owner type/Identifier/verified timestamps, the Certificates, Enrollment code, Issue a certificate and History panels, and Actions that followed the device state. |
@@ -232,10 +231,10 @@ Rebuilding the admin image and running `npm run ca:create` once (the CA passphra
 | U-160 | Admin | Home | apps/admin/src/app/page.tsx | Redirects through admin dashboard access to login when anonymous, and to dashboard when signed in. | **PASS** | GET / redirects to /admin/dashboard, which redirects an anonymous visitor to /admin/login and opens the dashboard for a signed-in administrator. |
 | U-161 | Admin | AdminSidebar | apps/admin/src/components/admin/AdminSidebar.tsx | Verify its own visible state or response, including setSigningOut, fetch, router.replace, router.refresh. | **PASS** | AdminSidebar: 7 links (Dashboard, Instructors, Devices, Certificates, Audit logs, Settings, My profile), aria-current on the active page, "Signed in as ...", and a collapse toggle (aria-expanded true -> false, w-64 -> w-20). |
 | U-162 | Admin | signOut | apps/admin/src/components/admin/AdminSidebar.tsx | Verify its own visible state or response, including setSigningOut, fetch, router.replace, router.refresh. | **PASS** | signOut() POSTed /api/admin/auth/logout and router.replace('/admin/login'); /admin/dashboard was afterwards redirected to the login page. |
-| U-163 | Admin | CertificateIssuePanel | apps/admin/src/components/admin/CertificateIssuePanel.tsx | Verify its own visible state or response, including setBusy, setError, setIssued, fetch. | **PARTIAL** | CertificateIssuePanel renders its CSR box and button, and an invalid CSR surfaced "The certificate could not be issued. Please try again.". A successful issuance is impossible here: the CA folder in the admin container is empty (npm run ca:create was never run). |
-| U-164 | Admin | issue | apps/admin/src/components/admin/CertificateIssuePanel.tsx | Verify its own visible state or response, including setBusy, setError, setIssued, fetch. | **PARTIAL** | issue() reached POST /api/admin/devices/1/certificates and handled the error; the success path is blocked by the uninitialised device CA. |
-| U-165 | Admin | CertificateRevokeButton | apps/admin/src/components/admin/CertificateRevokeButton.tsx | Verify its own visible state or response, including setBusy, setError, fetch, setOpen. | **BLOCKED** | CertificateRevokeButton only renders for an ACTIVE certificate; none can exist because no CA is initialised, and the certificates page that also hosts it returns 404 in this build. |
-| U-166 | Admin | revoke | apps/admin/src/components/admin/CertificateRevokeButton.tsx | Verify its own visible state or response, including setBusy, setError, fetch, setOpen. | **BLOCKED** | Same as U-165: revocation cannot be exercised without an issued certificate. |
+| U-163 | Admin | CertificateIssuePanel | apps/admin/src/components/admin/CertificateIssuePanel.tsx | Verify its own visible state or response, including setBusy, setError, setIssued, fetch. | **PASS** | CertificateIssuePanel issued a certificate from a pasted ECDSA P-256 CSR: "Certificate issued. Serial 064946295fc789463190da5c7194bc58, valid until 12/7/2027.", and the refreshed panel listed the new serial as Active while the device's previous certificate became Revoked ("Replaced by a newer certificate"). |
+| U-164 | Admin | issue | apps/admin/src/components/admin/CertificateIssuePanel.tsx | Verify its own visible state or response, including setBusy, setError, setIssued, fetch. | **PASS** | issue() POSTed /api/admin/devices/1/certificates, which returned 201 with serialNumber, expiresAt and certificatePem; the panel showed the issued summary and router.refresh() updated the list. The first certificate of the run was issued the same way (serial fe77459fdf6e5845f773e09f597cd95f). |
+| U-165 | Admin | CertificateRevokeButton | apps/admin/src/components/admin/CertificateRevokeButton.tsx | Verify its own visible state or response, including setBusy, setError, fetch, setOpen. | **PASS** | CertificateRevokeButton opened its reason input, kept Confirm disabled until 5+ characters were typed, and PATCHed /api/admin/certificates/<id>/revoke. |
+| U-166 | Admin | revoke | apps/admin/src/components/admin/CertificateRevokeButton.tsx | Verify its own visible state or response, including setBusy, setError, fetch, setOpen. | **PASS** | revoke() persisted: all certificates became Revoked, the reason "Testing revocation from the report run" is displayed under the status, and replaced certificates show "Replaced by a newer certificate". |
 | U-167 | Admin | DeviceActions | apps/admin/src/components/admin/DeviceActions.tsx | Verify its own visible state or response, including setBusy, setMessage, setError, fetch. | **PASS** | DeviceActions showed Deactivate/Activate according to state and required a 5+ character reason before confirming. |
 | U-168 | Admin | call | apps/admin/src/components/admin/DeviceActions.tsx | Verify its own visible state or response, including setBusy, setMessage, setError, fetch. | **PASS** | call() PATCHed /deactivate and /activate: messages "UI Test Device has been deactivated/activated.", the status badge flipped, and the certificate and enrollment panels switched to their inactive text. |
 | U-169 | Admin | EnrollmentCodePanel | apps/admin/src/components/admin/EnrollmentCodePanel.tsx | Verify its own visible state or response, including setBusy, setError, fetch, setCode. | **PASS** | EnrollmentCodePanel rendered the explanation and Create enrollment code; for an inactive device it shows "Activate this device before creating a code." |
@@ -264,6 +263,7 @@ Rebuilding the admin image and running `npm run ca:create` once (the CA passphra
 
 
 
+
 ## 6. Test data left behind
 
 The run created its own disposable data and modified no record owned by an instructor it did not create:
@@ -271,6 +271,7 @@ The run created its own disposable data and modified no record owned by an instr
 - administrator **admin@pollify.local** (id 1, the owner's account) and a second throwaway instructor `ui.delete.<stamp>@pollify.local` that was created and then **deleted** through the admin console;
 - instructor **UI Test Instructor** (id 2): deactivated and reactivated, and its password was reset once, so it now shows "Must change password". **UI Continue Instructor** (id 3) was deactivated and reactivated to prove the delete guard, and its two empty classrooms ("UI Continue Room", "UI Toast Room") remain;
 - device **"UI Test Device"** (id 1, owner Student UI-2026-001, active) and one unused one-time enrollment code (expires 15 minutes after creation);
+- certificates: three were issued for that device (one through the API, two through the issue panel) and all are now **revoked** - the two older ones by replacement ("Replaced by a newer certificate") and the last one with the reason "Testing revocation from the report run". No certificate remains active;
 - settings: System name/Institution name were changed and then **restored** to "Pollify" / empty; the administrator name was changed and **restored** to "System Administrator";
 - sessions: the "Sign out other sessions" action ended 11 stale test sessions (including every browser session opened by this run); the current one was kept. Anyone with an older admin tab open will need to sign in again;
 - audit log: this run appended entries for every action above (logins, instructor deactivate/activate/reset/delete, device register/activate/deactivate, enrollment code, settings and profile changes). No entries were removed.
