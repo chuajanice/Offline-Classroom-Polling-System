@@ -37,7 +37,7 @@ Docker Compose starts three services:
 | `admin` | Administrator console served over HTTPS on the Docker host at `https://localhost:3001` by default. |
 | `db` | MySQL 8.4, with its data kept in the `dbdata` Docker volume. |
 
-By default, Compose publishes port 3000 for the classroom and binds port 3001 to the Docker host’s loopback for the administrator. Start and manage the setup with `python3 docker.py <command>` from the repository root in Ubuntu (WSL).
+By default, Compose publishes port 3000 for the classroom and binds port 3001 to the Docker host’s loopback for the administrator. Deploy with `python deploy.py` and use `python3 docker.py <command>` for day-to-day container management from the repository root. Use `python3 deploy.py` on Linux or WSL if Python 3 is available as `python3`.
 
 | File | What it does |
 | --- | --- |
@@ -47,6 +47,8 @@ By default, Compose publishes port 3000 for the classroom and binds port 3001 to
 | `docker.env.example` | Safe template of the settings the containers need. Copy it to `docker.env` and set your own values. |
 | `docker.env` | Local Compose settings. Keep it private and out of Git. |
 | `docker/entrypoint.sh` | Runs `npx prisma migrate deploy`, then starts `server.mjs`. |
+| `deploy.py` | Validates the Docker configuration, runs the test suites, updates the stack, and verifies its health. |
+| `docker/compose.test.yml` | Runs tests with a separate disposable MySQL instance and no published ports. |
 | `docker.py` | Checks prerequisites and runs Compose commands. Its `doctor` command checks the LAN configuration. |
 
 `server.mjs` reads `LAN_IP` only to print the LAN URL in its startup log. It listens on `0.0.0.0`, which means all container interfaces; `LAN_IP` does not choose the listen address. `docker.py` also uses `LAN_IP` for diagnostics: `up` prints it, and `doctor` validates it, tests a connection to it, and checks whether the certificate Subject Alternative Names (SANs) include it. Generate the HTTPS server certificates with mkcert during setup.
@@ -207,15 +209,10 @@ sudo service docker start
 **Run in Ubuntu (WSL), from the repository root:**
 
 ```bash
-python3 docker.py up
+python3 deploy.py
 ```
 
-The direct Compose command is equivalent:
-
-```bash
-docker compose --env-file docker.env up -d --build
-docker compose --env-file docker.env ps
-```
+The command runs the classroom and admin test suites in a temporary test project, then builds the live images. During startup, the classroom entrypoint applies Prisma migrations. The command waits for MySQL, the classroom join page over HTTPS, and both admin listeners before reporting success. Existing database, device CA, and audit export volumes are kept.
 
 MySQL and the classroom app should become healthy, and the admin service should be running. Initialize the admin account and device CA once:
 
@@ -234,7 +231,7 @@ python3 docker.py doctor
 
 Success looks like: the `Localhost` check reports **reachable**.
 
-`up` checks for Docker Compose and `docker.env`, warns if certificate files are missing, then builds and starts the services. The entrypoint applies Prisma migrations during app startup; `up` does not run a separate migration command.
+The health checks run inside the containers. Open the classroom URL from a student device to confirm LAN reachability and that the device trusts your mkcert root.
 
 ### 3.5 Open Pollify
 
@@ -251,6 +248,10 @@ Run these commands from the repository root in Ubuntu (WSL):
 
 | Command | What it does |
 | --- | --- |
+| `python deploy.py` | Tests and deploys the code in the current checkout. Pull the desired branch before running it. |
+| `python deploy.py test` | Runs the classroom and admin suites against disposable MySQL. This command works without `docker.env` or local certificates. |
+| `python deploy.py health` | Checks the current database, classroom HTTPS, admin HTTPS, and the internal admin listener. |
+| `python deploy.py --skip-tests` | Deploys with configuration, build, migration, and service health checks. Use when you have already tested the current checkout. |
 | `python3 docker.py up` | Builds and starts the services in the background. |
 | `python3 docker.py down` | Stops and removes the containers and Compose network. It keeps the database volume. |
 | `python3 docker.py logs` | Follows the container logs. Press Ctrl+C to stop following. |
@@ -419,7 +420,7 @@ The Windows WSL, mirrored networking, and Windows firewall instructions do not a
 **Run in Ubuntu/Linux on the server:**
 
 ```bash
-python3 docker.py up
+python3 deploy.py
 sudo ufw allow 3000/tcp
 ```
 

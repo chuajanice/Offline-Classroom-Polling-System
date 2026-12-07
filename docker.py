@@ -33,10 +33,12 @@ Commands:
 """
 
 
-def run_compose(arguments):
+def run_compose(arguments, *, options=None):
     """Run a Docker Compose command and report failures clearly."""
+    if options is None:
+        options = ["--env-file", str(ENV_FILE)]
     try:
-        result = subprocess.run(["docker", "compose", "--env-file", str(ENV_FILE), *arguments], cwd=ROOT)
+        result = subprocess.run(["docker", "compose", *options, *arguments], cwd=ROOT)
     except OSError as error:
         print(f"Could not run Docker Compose: {error}", file=sys.stderr)
         return 1

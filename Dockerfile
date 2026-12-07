@@ -19,13 +19,14 @@ RUN --mount=type=cache,target=/root/.npm \
     done; exit 1
 COPY apps/admin/ ./
 COPY prisma/ /app/prisma/
+COPY docker/healthcheck.mjs /app/docker/healthcheck.mjs
 RUN npm run db:generate -- --generator adminClient
 RUN DATABASE_URL=mysql://build:build@127.0.0.1:3306/build npm run build
 ENV NODE_ENV=production
 EXPOSE 3001
 CMD ["node", "server.mjs"]
 
-FROM base AS classroom
+FROM base AS classroom-image
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm config set maxsockets 3 && \
@@ -40,3 +41,10 @@ RUN chmod +x docker/entrypoint.sh
 ENV NODE_ENV=production
 EXPOSE 3000
 ENTRYPOINT ["./docker/entrypoint.sh"]
+
+FROM classroom-image AS classroom-test
+# Some classroom integration tests exercise the admin services in the same process.
+COPY --from=admin /app/apps/admin/node_modules ./apps/admin/node_modules
+COPY --from=admin /app/apps/admin/src/generated ./apps/admin/src/generated
+
+FROM classroom-image AS classroom

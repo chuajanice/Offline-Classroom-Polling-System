@@ -9,30 +9,12 @@ const hostname = dev ? "127.0.0.1" : "0.0.0.0";
 const port = Number(process.env.PORT) || 3000;
 
 const certificatesDirectory = join(process.cwd(), "certificates");
-
-//balay janice
-/*
+// Compose selects the mounted pair. Local HTTPS keeps the school certificate by default.
+const certificateName = process.env.POLLIFY_CERT_NAME || "pollifysnet";
 const httpsOptions = {
-  key: readFileSync(join(certificatesDirectory, "pollify-key.pem")),
-  cert: readFileSync(join(certificatesDirectory, "pollify-cert.pem")),
+  key: readFileSync(join(certificatesDirectory, `${certificateName}-key.pem`)),
+  cert: readFileSync(join(certificatesDirectory, `${certificateName}-cert.pem`)),
 };
-*/
-
-//skwelahan - janice (nb 2 -3 ip address: 192.168.1.202)
-
-const httpsOptions = {
-  key: readFileSync(join(certificatesDirectory, "pollifysnet-key.pem")),
-  cert: readFileSync(join(certificatesDirectory, "pollifysnet-cert.pem")),
-};
-
-
-//duty sa brgy - janice (brgyhall ip address: 192.168.100.98)
-/*
-const httpsOptions = {
-  key: readFileSync(join(certificatesDirectory, "pollifybrgy-key.pem")),
-  cert: readFileSync(join(certificatesDirectory, "pollifybrgy-cert.pem")),
-};
-*/
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();

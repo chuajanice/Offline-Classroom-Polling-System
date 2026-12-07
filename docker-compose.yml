@@ -1,5 +1,5 @@
 # Copy docker.env.example to docker.env, then use:
-# docker compose --env-file docker.env up -d --build
+# python deploy.py
 services:
   db:
     image: mysql:8.4
@@ -28,6 +28,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in docker.env}
       LAN_IP: ${LAN_IP:-localhost}
+      POLLIFY_CERT_NAME: pollify
       ENROLLMENT_SHARED_SECRET: ${ENROLLMENT_SHARED_SECRET:?Set ENROLLMENT_SHARED_SECRET in docker.env}
       ADMIN_INTERNAL_URL: http://127.0.0.1:3002
     depends_on:
@@ -41,7 +42,7 @@ services:
       - ./certificates/pollify-cert.pem:/app/certificates/pollify-cert.pem:ro
     healthcheck:
       # HTTPS becomes available after the classroom entrypoint completes migrations.
-      test: ["CMD", "node", "-e", "require('node:https').get('https://127.0.0.1:3000/', {rejectUnauthorized:false,timeout:4000}, r => {r.resume(); if(r.statusCode >= 400) process.exitCode=1}).on('timeout', function(){this.destroy()}).on('error', () => process.exit(1))"]
+      test: ["CMD", "node", "/app/docker/healthcheck.mjs", "app"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -70,6 +71,12 @@ services:
       - ./certificates/pollify-admin-cert.pem:/app/apps/admin/certificates/pollify-admin-cert.pem:ro
       - device-ca:/var/lib/pollify/ca
       - audit-exports:/var/lib/pollify/audit
+    healthcheck:
+      test: ["CMD", "node", "/app/docker/healthcheck.mjs", "admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
 networks:
   default:
