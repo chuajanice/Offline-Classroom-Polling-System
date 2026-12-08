@@ -8,7 +8,7 @@ RUN apt-get update \
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
-FROM base AS admin
+FROM base AS admin-test-dependencies
 WORKDIR /app/apps/admin
 COPY apps/admin/package.json apps/admin/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
@@ -19,14 +19,9 @@ RUN --mount=type=cache,target=/root/.npm \
     done; exit 1
 COPY apps/admin/ ./
 COPY prisma/ /app/prisma/
-COPY docker/healthcheck.mjs /app/docker/healthcheck.mjs
 RUN npm run db:generate -- --generator adminClient
-RUN DATABASE_URL=mysql://build:build@127.0.0.1:3306/build npm run build
-ENV NODE_ENV=production
-EXPOSE 3001
-CMD ["node", "server.mjs"]
 
-FROM base AS classroom-image
+FROM base AS classroom-dependencies
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm config set maxsockets 3 && \
@@ -34,6 +29,15 @@ RUN --mount=type=cache,target=/root/.npm \
       npm ci --no-audit --no-fund --prefer-offline --fetch-retries=6 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=180000 && exit 0; \
       echo "npm ci attempt $i failed, retrying in 10s"; sleep 10; \
     done; exit 1
+FROM classroom-dependencies AS database-tools
+COPY prisma.config.ts ./
+COPY prisma/ ./prisma/
+COPY apps/admin/src/lib/ ./apps/admin/src/lib/
+COPY apps/admin/src/services/apply-instructor-changes.service.ts ./apps/admin/src/services/
+COPY apps/admin/scripts/apply-instructor-changes.ts ./apps/admin/scripts/
+RUN ./node_modules/.bin/prisma generate --generator adminClient
+
+FROM classroom-dependencies AS classroom-image
 COPY . ./
 RUN npm run db:generate -- --generator client
 RUN DATABASE_URL=mysql://build:build@127.0.0.1:3306/build npm run build
@@ -44,7 +48,7 @@ ENTRYPOINT ["./docker/entrypoint.sh"]
 
 FROM classroom-image AS classroom-test
 # Some classroom integration tests exercise the admin services in the same process.
-COPY --from=admin /app/apps/admin/node_modules ./apps/admin/node_modules
-COPY --from=admin /app/apps/admin/src/generated ./apps/admin/src/generated
+COPY --from=admin-test-dependencies /app/apps/admin/node_modules ./apps/admin/node_modules
+COPY --from=admin-test-dependencies /app/apps/admin/src/generated ./apps/admin/src/generated
 
 FROM classroom-image AS classroom

@@ -41,7 +41,7 @@ export default async function InstructorsPage({ searchParams }: { searchParams: 
       <header>
         <h1 className="text-3xl font-bold">Instructor accounts</h1>
         <p className="muted mt-2">
-          Activate, deactivate and reset instructor accounts. Classroom contents are not visible here.
+          Review the last pull from Docker and queue account changes for the next export.
         </p>
       </header>
 

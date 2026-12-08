@@ -1,10 +1,12 @@
 // Instructor account management for ADMINISTRATORS.
 //
-// Scope rule: this module reads and changes account status and credentials only.
+// Scope rule: this module reads instructor accounts and queues account changes.
 // It never reads classrooms' contents, activities, questions, responses or
 // student names. Only counts are returned for classrooms and sessions.
+import { randomUUID } from "node:crypto";
 import { prisma } from "../lib/prisma";
-import { AppError } from "../lib/errors";
+import { AppError, isUniqueViolation } from "../lib/errors";
+import type { InstructorChangeOperation } from "../generated/prisma/client";
 import { hashPassword } from "../lib/auth";
 import { generateTemporaryPassword } from "../lib/temp-password";
 import type { InstructorListQuery } from "../lib/validation";
@@ -45,8 +47,8 @@ export async function listInstructors(query: InstructorListQuery) {
   const orderBy = { [orderField[query.sort]]: query.dir } as const;
 
   const [total, items] = await Promise.all([
-    prisma.instructor.count({ where }),
-    prisma.instructor.findMany({
+    prisma.adminInstructorSnapshot.count({ where }),
+    prisma.adminInstructorSnapshot.findMany({
       where,
       orderBy,
       skip: (query.page - 1) * PAGE_SIZE,
@@ -65,120 +67,118 @@ export async function listInstructors(query: InstructorListQuery) {
 }
 
 export async function getInstructorDetail(id: number) {
-  const instructor = await prisma.instructor.findUnique({
-    where: { id },
-    select: { ...rowSelect, _count: { select: { classrooms: true } } },
-  });
-  if (!instructor) return null;
-
-  const activeSessions = await prisma.instructorSession.count({
-    where: { instructorId: id, expiresAt: { gt: new Date() } },
-  });
-
-  const { _count, ...row } = instructor;
-  return { ...(row as InstructorRow), classroomCount: _count.classrooms, activeSessions };
+  const [instructor, pendingChange] = await Promise.all([
+    prisma.adminInstructorSnapshot.findUnique({
+      where: { id },
+      select: { ...rowSelect, classroomCount: true, activeSessions: true },
+    }),
+    prisma.pendingInstructorChange.findUnique({
+      where: { instructorId: id },
+      select: { id: true, operation: true, exportedAt: true },
+    }),
+  ]);
+  return instructor ? { ...instructor, pendingChange } : null;
 }
 
-async function findOrThrow(id: number): Promise<InstructorRow> {
-  const instructor = await prisma.instructor.findUnique({ where: { id }, select: rowSelect });
-  if (!instructor) throw new AppError(404, "NOT_FOUND", "Instructor not found.");
-  return instructor as InstructorRow;
+const operationLabels: Record<InstructorChangeOperation, string> = {
+  ACTIVATE: "activation",
+  DEACTIVATE: "deactivation",
+  RESET_PASSWORD: "password reset",
+  DELETE: "account deletion",
+};
+
+async function queueChange(
+  admin: { id: number },
+  id: number,
+  operation: InstructorChangeOperation,
+  options: { reason?: string; ip?: string | null; passwordHash?: string } = {},
+) {
+  try {
+    const pendingChange = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM pollify_sync_identity WHERE id = 1 FOR UPDATE`;
+      const current = await tx.adminInstructorSnapshot.findUnique({
+        where: { id },
+        select: { sourceId: true, email: true, isActive: true, hasHistory: true },
+      });
+      if (!current) throw new AppError(404, "NOT_FOUND", "Instructor not found.");
+      if (operation === "ACTIVATE" || operation === "DEACTIVATE") {
+        if (current.isActive === (operation === "ACTIVATE")) {
+          throw new AppError(409, "NO_CHANGE", current.isActive ? "This account is already active." : "This account is already inactive.");
+        }
+      }
+      if (operation === "DELETE") {
+        if (current.isActive) {
+          throw new AppError(409, "INSTRUCTOR_NOT_DELETABLE", "Only a deactivated account can be deleted.");
+        }
+        if (current.hasHistory) {
+          throw new AppError(409, "INSTRUCTOR_HAS_HISTORY", "This account has classroom, retake, or legacy device records. Keep it deactivated to preserve its history.");
+        }
+      }
+      return tx.pendingInstructorChange.create({
+        data: {
+          id: randomUUID(),
+          instructorId: id,
+          instructorEmail: current.email,
+          sourceId: current.sourceId,
+          operation,
+          requestedBy: admin.id,
+          reason: options.reason,
+          passwordHash: options.passwordHash,
+        },
+        select: { id: true, operation: true },
+      });
+    });
+
+    await recordAudit({
+      actorId: admin.id,
+      actorRole: "SYSTEM_ADMIN",
+      action: "INSTRUCTOR_CHANGE_QUEUED",
+      resourceType: "Instructor",
+      resourceId: String(id),
+      description: `Queued instructor ${operationLabels[operation]}.`,
+      ipAddress: options.ip,
+      metadata: { changeId: pendingChange.id },
+    });
+    return pendingChange;
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new AppError(409, "CHANGE_PENDING", "Apply or cancel the pending change before requesting another.");
+    }
+    throw error;
+  }
 }
 
-/** Activates or deactivates an account. Deactivation also ends every open session in the same transaction. */
-export async function setInstructorActive(
+export async function queueInstructorStatus(
   admin: { id: number },
   id: number,
   active: boolean,
   options: { reason?: string; ip?: string | null } = {},
-): Promise<InstructorRow> {
-  const current = await findOrThrow(id);
-  if (current.isActive === active) {
-    throw new AppError(409, "NO_CHANGE", active ? "This account is already active." : "This account is already inactive.");
-  }
-
-  let sessionsEnded = 0;
-  if (active) {
-    await prisma.instructor.update({ where: { id }, data: { isActive: true } });
-  } else {
-    const [, deleted] = await prisma.$transaction([
-      prisma.instructor.update({ where: { id }, data: { isActive: false } }),
-      prisma.instructorSession.deleteMany({ where: { instructorId: id } }),
-    ]);
-    sessionsEnded = deleted.count;
-  }
-
-  await recordAudit({
-    actorId: admin.id,
-    actorRole: "SYSTEM_ADMIN",
-    action: active ? "INSTRUCTOR_ACTIVATED" : "INSTRUCTOR_DEACTIVATED",
-    resourceType: "Instructor",
-    resourceId: String(id),
-    description: active ? "Instructor account activated." : "Instructor account deactivated.",
-    ipAddress: options.ip ?? null,
-    metadata: active ? undefined : { reason: options.reason ?? "", sessionsEnded },
-  });
-
-  return { ...current, isActive: active };
+) {
+  return queueChange(admin, id, active ? "ACTIVATE" : "DEACTIVATE", options);
 }
 
-/**
- * Sets a random temporary password, marks the account for a mandatory change,
- * and ends its open sessions. The temporary password is returned ONCE to the
- * administrator for private hand-over. It is never stored in plain text and never logged.
- */
-export async function resetInstructorPassword(
-  admin: { id: number },
-  id: number,
-  options: { ip?: string | null } = {},
-): Promise<{ temporaryPassword: string }> {
-  await findOrThrow(id);
+export async function queueInstructorPasswordReset(admin: { id: number }, id: number, ip: string | null) {
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
+  const pendingChange = await queueChange(admin, id, "RESET_PASSWORD", { passwordHash, ip });
+  return { pendingChange, temporaryPassword };
+}
 
-  await prisma.$transaction([
-    prisma.instructor.update({ where: { id }, data: { passwordHash, mustChangePassword: true } }),
-    prisma.instructorSession.deleteMany({ where: { instructorId: id } }),
-  ]);
+export async function queueInstructorDeletion(admin: { id: number }, id: number, ip: string | null) {
+  return queueChange(admin, id, "DELETE", { ip });
+}
 
+export async function cancelInstructorChange(admin: { id: number }, id: number, changeId: string, ip: string | null) {
+  const cancelled = await prisma.pendingInstructorChange.deleteMany({ where: { id: changeId, instructorId: id, exportedAt: null } });
+  if (!cancelled.count) throw new AppError(409, "CHANGE_NOT_PENDING", "Only a change that has not been exported can be cancelled.");
   await recordAudit({
     actorId: admin.id,
     actorRole: "SYSTEM_ADMIN",
-    action: "INSTRUCTOR_PASSWORD_RESET",
+    action: "INSTRUCTOR_CHANGE_CANCELLED",
     resourceType: "Instructor",
     resourceId: String(id),
-    description: "Instructor password reset. A change is required at next sign-in.",
-    ipAddress: options.ip ?? null,
+    description: "Cancelled a pending instructor account change.",
+    ipAddress: ip,
+    metadata: { changeId },
   });
-
-  return { temporaryPassword };
-}
-
-/** Removes a deactivated account while MySQL protects its classroom and device history. */
-export async function deleteInstructor(admin: { id: number }, id: number, ip: string | null) {
-  await findOrThrow(id);
-  try {
-    await prisma.$transaction(async (tx) => {
-      const deleted = await tx.instructor.deleteMany({ where: { id, isActive: false } });
-      if (deleted.count !== 1) {
-        throw new AppError(409, "INSTRUCTOR_NOT_DELETABLE", "Only an existing deactivated account can be deleted.");
-      }
-      await tx.auditLog.create({
-        data: {
-          actorId: admin.id,
-          actorRole: "SYSTEM_ADMIN",
-          action: "INSTRUCTOR_DELETED",
-          resourceType: "Instructor",
-          resourceId: String(id),
-          description: "Deactivated instructor account permanently deleted.",
-          ipAddress: ip?.slice(0, 45),
-        },
-      });
-    });
-  } catch (error) {
-    if ((error as { code?: string } | null)?.code === "P2003") {
-      throw new AppError(409, "INSTRUCTOR_HAS_HISTORY", "This account has classroom, retake, or device records. Keep the account deactivated to preserve that history.");
-    }
-    throw error;
-  }
 }

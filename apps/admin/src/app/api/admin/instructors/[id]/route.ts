@@ -4,7 +4,7 @@ import { assertSameOrigin, errorResponse, jsonOk } from "@/lib/api";
 import { requireAdminApi } from "@/lib/admin-session";
 import { parseIdParam } from "@/lib/validation";
 import { clientIp } from "@/lib/request-info";
-import { deleteInstructor, getInstructorDetail } from "@/services/instructor-management.service";
+import { queueInstructorDeletion, getInstructorDetail } from "@/services/instructor-management.service";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -23,8 +23,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     assertSameOrigin(request);
     const admin = await requireAdminApi();
     const id = parseIdParam((await context.params).id);
-    await deleteInstructor(admin, id, clientIp(request));
-    return jsonOk({ deleted: true });
+    const pendingChange = await queueInstructorDeletion(admin, id, clientIp(request));
+    return jsonOk({ pendingChange }, 202);
   } catch (error) {
     return errorResponse(error);
   }

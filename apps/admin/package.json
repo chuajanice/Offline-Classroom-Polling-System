@@ -10,12 +10,10 @@
     "test": "node --import tsx --test --test-reporter=spec \"tests/**/*.test.ts\"",
     "db:generate": "prisma generate --schema ../../prisma/schema.prisma",
     "seed:admin": "tsx scripts/seed-admin.ts",
-    "ca:create": "tsx scripts/create-device-ca.ts",
     "audit:purge": "tsx scripts/purge-audit-logs.ts",
-    "accounts:remove": "tsx scripts/remove-test-accounts.ts"
+    "sync:instructors": "node --import tsx scripts/sync-instructors.ts"
   },
   "dependencies": {
-    "@peculiar/x509": "^3.1.0",
     "@prisma/adapter-mariadb": "7.10.1",
     "@prisma/client": "7.10.1",
     "argon2": "0.45.2",
@@ -23,7 +21,6 @@
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "reflect-metadata": "^0.2.2",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -3,12 +3,12 @@
 
 import argparse
 import sys
+from pathlib import Path
 from uuid import uuid4
 
-from docker import CERTIFICATES, ENV_FILE, ROOT, check_docker_compose, run_compose
+from docker import CERTIFICATES, ENV_FILE, ROOT, WAIT_TIMEOUT, check_docker_compose, migrate, run_compose, run_database_tool
 
 
-WAIT_TIMEOUT = "240"
 DATABASE_PROBE = (
     'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=3 -h 127.0.0.1 '
     '-u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT 1" >/dev/null'
@@ -54,7 +54,6 @@ def health():
     checks = (
         ("MySQL", ["exec", "-T", "db", "sh", "-ec", DATABASE_PROBE]),
         ("Classroom HTTPS", ["exec", "-T", "app", "node", "/app/docker/healthcheck.mjs", "app"]),
-        ("Admin HTTPS and internal listener", ["exec", "-T", "admin", "node", "/app/docker/healthcheck.mjs", "admin"]),
     )
     failed = False
     for name, arguments in checks:
@@ -75,14 +74,14 @@ def deploy(*, skip_tests=False):
             print("Pre-deploy tests failed. The running Pollify stack was not updated.", file=sys.stderr)
             return result
 
-    # Finish both builds before Compose can replace any running container.
-    print("Building the classroom and admin images.", flush=True)
-    result = run_compose(["build", "app", "admin"])
+    # Finish the build before Compose can replace a running container.
+    print("Building the classroom image.", flush=True)
+    result = run_compose(["build", "app"])
     if result != 0:
         return result
 
     print("Updating Pollify and waiting for migrations and service health.", flush=True)
-    result = run_compose(["up", "-d", "--no-build", "--wait", "--wait-timeout", WAIT_TIMEOUT])
+    result = run_compose(["up", "-d", "--no-build", "--remove-orphans", "--wait", "--wait-timeout", WAIT_TIMEOUT])
     if result != 0:
         run_compose(["ps", "--all"])
         print("Deployment did not become healthy. Check the logs with python docker.py logs.", file=sys.stderr)
@@ -93,21 +92,54 @@ def deploy(*, skip_tests=False):
     return result
 
 
+def export_instructors():
+    sql = (ROOT / "docker" / "export-instructors.sql").read_text(encoding="utf-8")
+    mysql = (
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=5 -h 127.0.0.1 '
+        '-u "$MYSQL_USER" "$MYSQL_DATABASE" --batch --raw --skip-column-names --default-character-set=utf8mb4'
+    )
+    return run_compose(["exec", "-T", "db", "sh", "-ec", mysql], input_text=sql)
+
+
+def apply_admin_changes(path):
+    try:
+        changes = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        print(f"Could not read the instructor change file: {error}", file=sys.stderr)
+        return 1
+    return run_database_tool(
+        ["node", "--import", "tsx", "apps/admin/scripts/apply-instructor-changes.ts"],
+        input_text=changes,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "command", nargs="?", default="deploy", choices=("deploy", "test", "health"),
-        help="deploy the current checkout (default), run the isolated test suites, or check the running stack",
+        "command", nargs="?", default="deploy", choices=("deploy", "test", "health", "migrate", "export-instructors", "apply-admin-changes"),
+        help="deploy (default), test, check health, migrate the schema, export instructor accounts, or apply an Admin change file",
     )
+    parser.add_argument("change_file", nargs="?", type=Path, help="file exported from Windows Admin for apply-admin-changes")
     parser.add_argument("--skip-tests", action="store_true", help="skip only the pre-deploy test suites")
     args = parser.parse_args()
     if args.skip_tests and args.command != "deploy":
         parser.error("--skip-tests applies only to deployment")
 
+    if args.command == "apply-admin-changes" and args.change_file is None:
+        parser.error("apply-admin-changes requires an instructor change file")
+    if args.command != "apply-admin-changes" and args.change_file is not None:
+        parser.error("the change file applies only to apply-admin-changes")
+
     if not check_docker_compose():
         return 1
     if args.command == "test":
         return test()
+    if args.command == "export-instructors":
+        return export_instructors()
+    if args.command == "apply-admin-changes":
+        return apply_admin_changes(args.change_file)
+    if args.command == "migrate":
+        return migrate()
     if args.command == "health":
         return check_configuration() or health()
     return deploy(skip_tests=args.skip_tests)

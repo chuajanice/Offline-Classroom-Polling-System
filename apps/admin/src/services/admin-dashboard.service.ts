@@ -15,8 +15,8 @@ export type DashboardData = {
 
 export async function getDashboardData(now: Date = new Date()): Promise<DashboardData> {
   const [total, active, activeAdminSessions, recentEvents] = await Promise.all([
-    prisma.instructor.count(),
-    prisma.instructor.count({ where: { isActive: true } }),
+    prisma.adminInstructorSnapshot.count(),
+    prisma.adminInstructorSnapshot.count({ where: { isActive: true } }),
     countActiveAdminSessions(now),
     prisma.auditLog.findMany({
       orderBy: { createdAt: "desc" },

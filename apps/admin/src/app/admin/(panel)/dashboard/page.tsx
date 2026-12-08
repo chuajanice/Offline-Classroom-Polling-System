@@ -87,13 +87,6 @@ export default async function AdminDashboardPage() {
             </dl>
           </div>
 
-          <div className="glass p-6 text-sm">
-            <h2 className="mb-2 font-bold">Coming in later phases</h2>
-            <p className="muted">
-              Device registration, certificate management, full audit log search and settings are not built yet.
-              Their counts will appear here once those modules exist.
-            </p>
-          </div>
         </div>
       </section>
     </div>

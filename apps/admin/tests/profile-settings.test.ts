@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adminPasswordChangeSchema, adminRegisterSchema, generalSettingsSchema, profileNameSchema } from "../src/lib/validation";
+import { adminPasswordChangeSchema, adminRegisterSchema, profileNameSchema } from "../src/lib/validation";
 import { SECURITY_POLICY } from "../src/lib/security-policy";
 
 test("a new administrator password needs at least 12 characters", () => {
@@ -34,11 +34,6 @@ test("first administrator registration requires 12-character matching passwords"
       confirmPassword: "different-password",
     }),
   );
-});
-
-test("general settings require a system name and default the institution name", () => {
-  assert.throws(() => generalSettingsSchema.parse({ systemName: "x" }));
-  assert.equal(generalSettingsSchema.parse({ systemName: "Pollify" }).institutionName, "");
 });
 
 test("the security policy shown to administrators matches the enforced values", () => {

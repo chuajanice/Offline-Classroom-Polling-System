@@ -1,103 +1,123 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { prisma } from "../src/lib/prisma";
-import { createKeyAndRequest } from "../src/lib/device-identity";
 import { authenticate, createSession, getSessionStateByToken } from "../src/services/auth.service";
-import { prisma as adminPrisma } from "../apps/admin/src/lib/prisma";
-import { createDeviceCa } from "../apps/admin/src/lib/device-ca";
-import { registerDevice } from "../apps/admin/src/services/device-management.service";
-import { completeEnrollment, createEnrollmentCode, lookupEnrollmentCode } from "../apps/admin/src/services/enrollment.service";
-import { deleteInstructor, resetInstructorPassword, setInstructorActive } from "../apps/admin/src/services/instructor-management.service";
 
-test("admin account management and enrollment against migrated MySQL", async (t) => {
-  const id = randomUUID();
-  const admin = await prisma.systemAdministrator.create({
-    data: { fullName: "Admin workflow fixture", email: `${id}@example.test`, passwordHash: "fixture" },
+const localUrl = process.env.POLLIFY_ADMIN_TEST_DATABASE_URL;
+
+test("manual instructor changes between Windows Admin and the classroom database", { skip: !localUrl }, async (t) => {
+  const dockerUrl = process.env.DATABASE_URL;
+  assert.notEqual(localUrl, dockerUrl);
+  process.env.DATABASE_URL = localUrl;
+  const { createAdminPrismaClient, prisma: local } = await import("../apps/admin/src/lib/prisma");
+  const { applyInstructorChangeBundle } = await import("../apps/admin/src/services/apply-instructor-changes.service");
+  const { importInstructorSnapshot, exportInstructorChanges } = await import("../apps/admin/src/services/instructor-sync.service");
+  const { cancelInstructorChange, getInstructorDetail, queueInstructorDeletion, queueInstructorPasswordReset, queueInstructorStatus } =
+    await import("../apps/admin/src/services/instructor-management.service");
+  process.env.DATABASE_URL = dockerUrl;
+
+  const dockerClient = createAdminPrismaClient(dockerUrl);
+  const { sourceId } = await dockerClient.pollifySyncIdentity.findUniqueOrThrow({ where: { id: 1 } });
+  const folder = await mkdtemp(join(tmpdir(), "pollify-sync-"));
+  const email = `${randomUUID()}@example.test`;
+  const admin = await local.systemAdministrator.create({
+    data: { fullName: "Sync fixture", email, passwordHash: "fixture" },
   });
-  const instructorIds: number[] = [];
-  const deviceIds: number[] = [];
-  const directories: string[] = [];
+  const instructor = await prisma.instructor.create({
+    data: { fullName: "Instructor sync fixture", email, passwordHash: "fixture" },
+  });
+  const ids: string[] = [];
   t.after(async () => {
     try {
-      await prisma.deviceCertificate.deleteMany({ where: { deviceId: { in: deviceIds } } });
-      await prisma.deviceEnrollmentCode.deleteMany({ where: { deviceId: { in: deviceIds } } });
-      await prisma.registeredDevice.deleteMany({ where: { id: { in: deviceIds } } });
-      await prisma.classroom.deleteMany({ where: { instructorId: { in: instructorIds } } });
-      await prisma.instructor.deleteMany({ where: { id: { in: instructorIds } } });
-      await prisma.auditLog.deleteMany({ where: { actorId: admin.id, actorRole: "SYSTEM_ADMIN" } });
-      await prisma.systemAdministrator.delete({ where: { id: admin.id } });
+      await prisma.classroom.deleteMany({ where: { instructorId: instructor.id } });
+      await prisma.instructor.deleteMany({ where: { id: instructor.id } });
+      await prisma.auditLog.deleteMany({
+        where: { resourceType: "Instructor", resourceId: String(instructor.id) },
+      });
+      await dockerClient.instructorChangeReceipt.deleteMany({ where: { id: { in: ids } } });
+      await local.pendingInstructorChange.deleteMany({ where: { instructorId: instructor.id } });
+      await local.adminInstructorSnapshot.deleteMany({ where: { id: instructor.id } });
+      await local.auditLog.deleteMany({ where: { actorId: admin.id, actorRole: "SYSTEM_ADMIN" } });
+      await local.systemAdministrator.deleteMany({ where: { id: admin.id } });
     } finally {
-      await Promise.all(directories.map((dir) => rm(dir, { force: true, recursive: true })));
-      await prisma.$disconnect();
-      if (adminPrisma !== prisma) await adminPrisma.$disconnect();
+      await rm(folder, { recursive: true, force: true });
+      await Promise.all([dockerClient.$disconnect(), local.$disconnect(), prisma.$disconnect()]);
     }
   });
 
-  async function addInstructor(suffix: string) {
-    const instructor = await prisma.instructor.create({
-      data: { fullName: "Instructor workflow fixture", email: `${id}-${suffix}@example.test`, passwordHash: "fixture" },
+  async function pull() {
+    const row = await prisma.instructor.findUnique({
+      where: { id: instructor.id },
+      select: {
+        id: true, email: true, fullName: true, isActive: true,
+        mustChangePassword: true, createdAt: true, lastLoginAt: true,
+      },
     });
-    instructorIds.push(instructor.id);
-    return instructor;
+    const receipts = await dockerClient.instructorChangeReceipt.findMany({ where: { id: { in: ids } } });
+    return importInstructorSnapshot([
+      { type: "source", version: 1, sourceId },
+      ...(row ? [{ type: "instructor", ...row, classroomCount: 0, activeSessions: 0, hasHistory: false }] : []),
+      ...receipts.map((receipt) => ({ type: "receipt", ...receipt })),
+      { type: "end" },
+    ].map((record) => JSON.stringify(record)).join("\n"));
   }
 
-  await t.test("reset and deactivate end sessions, and deletion preserves related records", async () => {
-    const instructor = await addInstructor("disposable");
-    const original = await createSession(instructor.id);
-    const reset = await resetInstructorPassword(admin, instructor.id);
-    assert.equal(await getSessionStateByToken(original.token), null);
-    assert.equal((await authenticate(instructor.email, reset.temporaryPassword)).id, instructor.id);
-    assert.equal((await prisma.instructor.findUniqueOrThrow({ where: { id: instructor.id } })).mustChangePassword, true);
-    await assert.rejects(deleteInstructor(admin, instructor.id, null), { code: "INSTRUCTOR_NOT_DELETABLE" });
-    const replacement = await createSession(instructor.id);
-    await setInstructorActive(admin, instructor.id, false);
-    assert.equal(await getSessionStateByToken(replacement.token), null);
-    await assert.rejects(authenticate(instructor.email, reset.temporaryPassword), { code: "ACCOUNT_DISABLED" });
-    await deleteInstructor(admin, instructor.id, null);
-    assert.equal(await prisma.instructor.findUnique({ where: { id: instructor.id } }), null);
-    assert.equal(await prisma.auditLog.count({ where: { actorId: admin.id, action: "INSTRUCTOR_DELETED", resourceId: String(instructor.id) } }), 1);
+  async function exportFile(name: string) {
+    const path = join(folder, `${name}.json`);
+    assert.equal(await exportInstructorChanges(path), 1);
+    return JSON.parse(await readFile(path, "utf8"));
+  }
 
-    const protectedInstructor = await addInstructor("protected");
-    const classroom = await prisma.classroom.create({
-      data: { instructorId: protectedInstructor.id, classroomName: "Protected classroom fixture" },
-    });
-    await setInstructorActive(admin, protectedInstructor.id, false);
-    await assert.rejects(deleteInstructor(admin, protectedInstructor.id, null), { code: "INSTRUCTOR_HAS_HISTORY" });
-    assert.equal((await prisma.classroom.findUniqueOrThrow({ where: { id: classroom.id } })).instructorId, protectedInstructor.id);
-  });
+  assert.equal(await pull(), 1);
+  const session = await createSession(instructor.id);
+  const { pendingChange, temporaryPassword } = await queueInstructorPasswordReset(admin, instructor.id, null);
+  ids.push(pendingChange.id);
+  assert.equal((await getInstructorDetail(instructor.id))?.pendingChange?.operation, "RESET_PASSWORD");
+  assert.ok(await getSessionStateByToken(session.token));
+  await assert.rejects(authenticate(email, temporaryPassword), { code: "INVALID_CREDENTIALS" });
+  await assert.rejects(queueInstructorStatus(admin, instructor.id, false), { code: "CHANGE_PENDING" });
 
-  await t.test("a code is consumed once and replacement certificates revoke the previous serial", async (enroll) => {
-    const dir = await mkdtemp(join(tmpdir(), "pollify-ca-"));
-    directories.push(dir);
-    const passphrase = randomUUID();
-    const env = { DEVICE_CA_DIR: dir, DEVICE_CA_PASSPHRASE: passphrase };
-    const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-    Object.assign(process.env, env);
-    enroll.after(() => {
-      for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    });
-    await createDeviceCa(dir, passphrase);
-    const device = await registerDevice(admin, {
-      label: id, ownerType: "STUDENT", studentReference: id, instructorId: 0, verifiedInPerson: true,
-    });
-    deviceIds.push(device.id);
-    const firstCode = await createEnrollmentCode(admin, device.id);
-    const { deviceIdentifier } = await lookupEnrollmentCode(firstCode.code);
-    const firstKey = await createKeyAndRequest(deviceIdentifier);
-    const otherKey = await createKeyAndRequest(deviceIdentifier);
-    const first = await completeEnrollment({ code: firstCode.code, csrPem: firstKey.csrPem });
-    await assert.rejects(completeEnrollment({ code: firstCode.code, csrPem: otherKey.csrPem }), { code: "INVALID_CODE" });
-    const replacementCode = await createEnrollmentCode(admin, device.id);
-    const replacement = await completeEnrollment({ code: replacementCode.code, csrPem: otherKey.csrPem });
-    assert.notEqual(replacement.serialNumber, first.serialNumber);
-    const oldCertificate = await prisma.deviceCertificate.findUniqueOrThrow({ where: { serialNumber: first.serialNumber } });
-    assert.equal(oldCertificate.status, "REVOKED");
+  const reset = await exportFile("reset");
+  await assert.rejects(cancelInstructorChange(admin, instructor.id, pendingChange.id, null), { code: "CHANGE_NOT_PENDING" });
+  assert.equal(JSON.stringify(reset).includes(temporaryPassword), false);
+  await assert.rejects(applyInstructorChangeBundle({ ...reset, sourceId: randomUUID() }, dockerClient), /different Docker database/);
+  assert.equal((await applyInstructorChangeBundle(reset, dockerClient)).applied, 1);
+  assert.equal(await getSessionStateByToken(session.token), null);
+  assert.equal((await authenticate(email, temporaryPassword)).id, instructor.id);
+  assert.equal((await applyInstructorChangeBundle(reset, dockerClient)).alreadyProcessed, 1);
+  await pull();
+  assert.equal((await getInstructorDetail(instructor.id))?.pendingChange, null);
+  assert.equal((await getInstructorDetail(instructor.id))?.mustChangePassword, true);
+
+  const cancelled = await queueInstructorStatus(admin, instructor.id, false, { reason: "Cancel test" });
+  await cancelInstructorChange(admin, instructor.id, cancelled.id, null);
+  const deactivate = await queueInstructorStatus(admin, instructor.id, false, { reason: "Account review" });
+  ids.push(deactivate.id);
+  assert.equal((await authenticate(email, temporaryPassword)).id, instructor.id);
+  assert.equal((await applyInstructorChangeBundle(await exportFile("deactivate"), dockerClient)).applied, 1);
+  await assert.rejects(authenticate(email, temporaryPassword), { code: "ACCOUNT_DISABLED" });
+  await pull();
+
+  const deletion = await queueInstructorDeletion(admin, instructor.id, null);
+  ids.push(deletion.id);
+  const classroom = await prisma.classroom.create({
+    data: { instructorId: instructor.id, classroomName: "Protected history" },
   });
+  assert.equal((await applyInstructorChangeBundle(await exportFile("delete-protected"), dockerClient)).rejected.length, 1);
+  assert.ok(await prisma.instructor.findUnique({ where: { id: instructor.id } }));
+  await pull();
+  assert.equal((await getInstructorDetail(instructor.id))?.pendingChange, null);
+  await prisma.classroom.delete({ where: { id: classroom.id } });
+
+  const activate = await queueInstructorStatus(admin, instructor.id, true);
+  ids.push(activate.id);
+  assert.equal((await applyInstructorChangeBundle(await exportFile("activate"), dockerClient)).applied, 1);
+  assert.equal((await authenticate(email, temporaryPassword)).id, instructor.id);
+  await pull();
+  assert.equal((await getInstructorDetail(instructor.id))?.isActive, true);
+  assert.equal(await local.instructor.count(), 0);
 });

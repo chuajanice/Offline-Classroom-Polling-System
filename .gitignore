@@ -47,3 +47,6 @@ next-env.d.ts
 src/generated/
 docker.env
 /certificates/
+
+# Private Windows Admin transfer files
+instructor-changes*.json

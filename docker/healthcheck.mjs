@@ -1,4 +1,3 @@
-import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 function check(request, port, path, expectedStatus, marker) {
@@ -46,10 +45,7 @@ try {
   if (service === "app") {
     await check(httpsRequest, 3000, "/join", 200, 'id="sessionCode"');
   } else if (service === "admin") {
-    await Promise.all([
-      check(httpsRequest, 3001, "/admin/login", 200, 'id="password"'),
-      check(httpRequest, 3002, "/", 404),
-    ]);
+    await check(httpsRequest, 3001, "/admin/login", 200, 'id="password"');
   } else {
     throw new Error("Usage: node healthcheck.mjs app|admin");
   }

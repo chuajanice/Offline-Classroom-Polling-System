@@ -382,6 +382,68 @@ model AdministratorSession {
   @@map("administrator_sessions")
 }
 
+enum InstructorChangeOperation {
+  ACTIVATE
+  DEACTIVATE
+  RESET_PASSWORD
+  DELETE
+}
+
+enum InstructorChangeResult {
+  APPLIED
+  REJECTED
+}
+
+/// Identifies a Docker database across pulls and change exports.
+model PollifySyncIdentity {
+  id       Int    @id
+  sourceId String @map("source_id") @db.Char(36)
+
+  @@map("pollify_sync_identity")
+}
+
+/// Account metadata copied into the Windows Admin database. Contains no instructor credentials.
+model AdminInstructorSnapshot {
+  id                 Int       @id
+  sourceId           String    @map("source_id") @db.Char(36)
+  fullName           String    @map("full_name") @db.VarChar(120)
+  email              String    @db.VarChar(150)
+  isActive           Boolean   @map("is_active")
+  mustChangePassword Boolean   @map("must_change_password")
+  createdAt          DateTime  @map("created_at") @db.DateTime(0)
+  lastLoginAt        DateTime? @map("last_login_at") @db.DateTime(0)
+  classroomCount     Int       @map("classroom_count")
+  activeSessions     Int       @map("active_sessions")
+  hasHistory         Boolean   @map("has_history")
+
+  @@map("admin_instructor_snapshots")
+}
+
+/// A local request stays here until Docker acknowledges it on a subsequent pull.
+model PendingInstructorChange {
+  id              String                    @id @db.Char(36)
+  instructorId    Int                       @unique @map("instructor_id")
+  sourceId        String                    @map("source_id") @db.Char(36)
+  instructorEmail String                    @map("instructor_email") @db.VarChar(150)
+  requestedBy     Int                       @map("requested_by")
+  operation       InstructorChangeOperation
+  reason          String?                   @db.VarChar(255)
+  passwordHash    String?                   @map("password_hash") @db.VarChar(255)
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.DateTime(0)
+  exportedAt      DateTime?                 @map("exported_at") @db.DateTime(0)
+
+  @@map("pending_instructor_changes")
+}
+
+/// Docker records each applied or rejected request once, without storing the request payload.
+model InstructorChangeReceipt {
+  id      String                 @id @db.Char(36)
+  result  InstructorChangeResult
+  message String?                @db.VarChar(255)
+
+  @@map("instructor_change_receipts")
+}
+
 /// Append-only record of important actions. Audit rows are never edited or
 /// deleted by the application. actorId has no foreign key on purpose: failed
 /// logins for unknown e-mails have no actor, and history must survive changes.

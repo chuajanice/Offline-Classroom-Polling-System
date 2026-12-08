@@ -7,6 +7,8 @@ services:
       MYSQL_DATABASE: pollify_test
       MYSQL_USER: pollify_test
       MYSQL_PASSWORD: pollify_test_password
+    volumes:
+      - ./test-admin-db.sql:/docker-entrypoint-initdb.d/test-admin-db.sql:ro
     tmpfs:
       - /var/lib/mysql
     healthcheck:
@@ -22,9 +24,10 @@ services:
       target: classroom-test
     environment:
       DATABASE_URL: mysql://pollify_test:pollify_test_password@db:3306/pollify_test
+      POLLIFY_ADMIN_TEST_DATABASE_URL: mysql://pollify_test:pollify_test_password@db:3306/pollify_admin_test
       NODE_ENV: test
     volumes:
       - ../tests:/app/tests:ro
     entrypoint: ["sh", "-ec"]
     command:
-      - npx prisma migrate deploy && npm test && npm --prefix apps/admin test
+      - npx prisma migrate deploy && DATABASE_URL="$$POLLIFY_ADMIN_TEST_DATABASE_URL" npx prisma migrate deploy && npm test && npm --prefix apps/admin test

@@ -29,20 +29,19 @@ This guide helps a teammate run Pollify on a Windows laptop with Docker Engine i
 
 ## 1. Overview
 
-Docker Compose starts three services:
+Docker Compose starts two services:
 
 | Service | Purpose |
 | --- | --- |
 | `app` | Classroom app served over HTTPS on port 3000 by default. Applies the shared database migrations. |
-| `admin` | Administrator console served over HTTPS on the Docker host at `https://localhost:3001` by default. |
 | `db` | MySQL 8.4, with its data kept in the `dbdata` Docker volume. |
 
-By default, Compose publishes port 3000 for the classroom and binds port 3001 to the Docker host’s loopback for the administrator. Deploy with `python deploy.py` and use `python3 docker.py <command>` for day-to-day container management from the repository root. Use `python3 deploy.py` on Linux or WSL if Python 3 is available as `python3`.
+By default, Compose publishes the classroom app on port 3000. Run the [Admin console on Windows](admin/README.md#run-the-admin-console-on-windows) when managing instructor accounts. Deploy with `python deploy.py` and use `python3 docker.py <command>` for day-to-day container management from the repository root. Use `python3 deploy.py` on Linux or WSL if Python 3 is available as `python3`.
 
 | File | What it does |
 | --- | --- |
-| `Dockerfile` | Builds the classroom and admin images from the shared Prisma schema. |
-| `docker-compose.yml` | Runs both apps with MySQL and mounts the HTTPS certificates read-only. |
+| `Dockerfile` | Builds the classroom image, migration runner, and test dependencies from the shared Prisma schema. |
+| `docker-compose.yml` | Runs the classroom app and MySQL, with a read-only classroom HTTPS certificate mount. |
 | `.dockerignore` | Keeps local dependencies, env files, certificates, and other files out of the image build context. |
 | `docker.env.example` | Safe template of the settings the containers need. Copy it to `docker.env` and set your own values. |
 | `docker.env` | Local Compose settings. Keep it private and out of Git. |
@@ -122,7 +121,7 @@ Keeping the repository in Ubuntu's Linux home directory generally makes builds f
 ```bash
 mkdir -p ~/projects
 cd ~/projects
-git clone --branch combined "<REPO_URL>" Pollify
+git clone --branch janice "<REPO_URL>" Pollify
 cd Pollify
 ```
 
@@ -146,12 +145,8 @@ The variables are:
 | `MYSQL_USER` | Database account used by Pollify. |
 | `MYSQL_PASSWORD` | Password for the Pollify database account. |
 | `DATABASE_URL` | Prisma connection URL. Its username, password, and database name must match the corresponding MySQL variables; use `db` as the host inside Compose. |
-| `APP_PORT`, `ADMIN_PORT` | HTTPS ports on the Docker host. The defaults are 3000 for the classroom and 3001 for the admin console. |
-| `ENROLLMENT_SHARED_SECRET` | Random 32-character minimum secret used by both apps for private enrollment requests. |
-| `DEVICE_CA_PASSPHRASE` | Separate random passphrase of at least 16 characters used to encrypt the device signing key. |
+| `APP_PORT` | Classroom HTTPS port on the Docker host. The default is 3000. |
 | `LAN_IP` | The laptop's Wi-Fi IPv4 address. Find it with `ipconfig` in Windows PowerShell; use the IPv4 address under the Wi-Fi adapter. The app uses it in the startup message, and the manual certificate must include it. It does not set the server's bind address. |
-
-Generate each secret separately with `openssl rand -hex 32`. Keep long-term backups of the CA passphrase and `device-ca` volume together in protected storage.
 
 ### 3.3 Create the HTTPS certificates
 
@@ -190,14 +185,6 @@ mkcert -cert-file "certificates\pollify-cert.pem" -key-file "certificates\pollif
 
 Replace `<LAN_IP>` with the Wi-Fi IPv4 address from `docker.env`. If you have not already run `mkcert -install` on Windows, run it once before generating the certificate. The mkcert command must run from the project folder so the relative paths point to `certificates/`.
 
-Create a second HTTPS certificate for the admin console, using the same mkcert installation. In PowerShell at the repository root:
-
-```powershell
-mkcert -cert-file "certificates\pollify-admin-cert.pem" -key-file "certificates\pollify-admin-key.pem" localhost 127.0.0.1
-```
-
-If the repository lives inside WSL, prefix those paths with `$Repo\` as above. The admin HTTPS certificate is separate from the device CA used to sign enrollment certificates.
-
 ### 3.4 Start Docker and Pollify
 
 **Run in Ubuntu (WSL):**
@@ -212,16 +199,9 @@ sudo service docker start
 python3 deploy.py
 ```
 
-The command runs the classroom and admin test suites in a temporary test project, then builds the live images. During startup, the classroom entrypoint applies Prisma migrations. The command waits for MySQL, the classroom join page over HTTPS, and both admin listeners before reporting success. Existing database, device CA, and audit export volumes are kept.
+The command runs both test suites with disposable MySQL, builds the classroom image, and updates the classroom and database containers. Startup applies pending Prisma migrations. The command waits for MySQL and the classroom HTTPS join page and keeps the existing database volume.
 
-MySQL and the classroom app should become healthy, and the admin service should be running. Initialize the admin account and device CA once:
-
-```bash
-docker compose --env-file docker.env exec admin npm run seed:admin
-docker compose --env-file docker.env exec admin npm run ca:create
-```
-
-Sign in at `https://localhost:3001/admin/login` as `admin@pollify.local` with the password you entered. If Docker proxies the local connection from another IPv4 address and returns 403, inspect `docker compose --env-file docker.env logs admin` and add the trusted local proxy address to `ADMIN_ALLOWED_IPS`. For a remote Linux installation, reach the console over an SSH tunnel such as `ssh -L 3001:127.0.0.1:3001 user@server` and open the same localhost URL.
+The [Windows Admin setup](admin/README.md#run-the-admin-console-on-windows) covers copying instructor account data to a separate local MySQL database and applying queued changes on the Docker host. If a previous `docker-compose.override.yml` still publishes port `3001` under the classroom service, remove that old mapping before deployment.
 
 **Run in Ubuntu (WSL), from the repository root:**
 
@@ -238,7 +218,7 @@ The health checks run inside the containers. Open the classroom URL from a stude
 - On the same laptop, open `https://localhost:3000`.
 - On another device on the same Wi-Fi, open `https://<LAN_IP>:3000` after configuring WSL networking and the firewall in [Section 5](#5-wsl-networking-and-windows-firewall).
 
-Share the full **`https://`** classroom URL. The classroom and administrator browser ports accept TLS only. A direct plain-HTTP request receives no application response. Port 3002 is reserved for the private loopback enrollment listener and is not published by Compose.
+Share the full **`https://`** classroom URL. The classroom browser port accepts TLS only.
 
 Success looks like: the Pollify join page appears at `https://localhost:3000`.
 
@@ -250,14 +230,15 @@ Run these commands from the repository root in Ubuntu (WSL):
 | --- | --- |
 | `python deploy.py` | Tests and deploys the code in the current checkout. Pull the desired branch before running it. |
 | `python deploy.py test` | Runs the classroom and admin suites against disposable MySQL. This command works without `docker.env` or local certificates. |
-| `python deploy.py health` | Checks the current database, classroom HTTPS, admin HTTPS, and the internal admin listener. |
+| `python deploy.py apply-admin-changes <file.json>` | Applies an instructor change file exported by Windows Admin. Run this on the Docker host. |
+| `python deploy.py health` | Checks the running database and classroom HTTPS. |
 | `python deploy.py --skip-tests` | Deploys with configuration, build, migration, and service health checks. Use when you have already tested the current checkout. |
 | `python3 docker.py up` | Builds and starts the services in the background. |
 | `python3 docker.py down` | Stops and removes the containers and Compose network. It keeps the database volume. |
 | `python3 docker.py logs` | Follows the container logs. Press Ctrl+C to stop following. |
 | `python3 docker.py status` | Shows the Compose service status. |
-| `python3 docker.py migrate` | Runs `npx prisma migrate deploy` in the `app` container. |
-| `python3 docker.py reset` | Prompts for the exact word `YES`, then runs `docker compose down -v`. **This deletes the database, device CA, and audit export volumes.** |
+| `python deploy.py migrate` | Builds a one-off runner and applies checked-in Prisma migrations to Docker MySQL. The classroom app can stay stopped. `python3 docker.py migrate` runs the same command. |
+| `python3 docker.py reset` | Prompts for the exact word `YES`, then runs `docker compose down -v`. **This deletes the database volume.** |
 | `python3 docker.py doctor` | Runs read-only LAN, WSL, container-status, and certificate checks. |
 
 **Run in Ubuntu (WSL):**
@@ -413,9 +394,9 @@ The Windows WSL, mirrored networking, and Windows firewall instructions do not a
 
 1. Install Docker Engine and the Docker Compose plugin on the server.
 2. Copy `docker.env.example` to `docker.env`; set the server's fixed LAN IP and unique passwords. Keep `DATABASE_URL` consistent with the MySQL settings.
-3. Generate both HTTPS certificate pairs as in [Section 3.3](#33-create-the-https-certificates). Include the fixed LAN IP in the classroom certificate.
+3. Generate the classroom HTTPS certificate pair as in [Section 3.3](#33-create-the-https-certificates). Include the fixed LAN IP in the classroom certificate.
 4. Start Pollify from the repository root.
-5. Initialize the administrator and device CA as in [Section 3.4](#34-start-docker-and-pollify). Allow inbound TCP port 3000 through the server firewall.
+5. Allow inbound TCP port 3000 through the server firewall. Set up [Windows Admin](admin/README.md#run-the-admin-console-on-windows) separately if needed.
 
 **Run in Ubuntu/Linux on the server:**
 

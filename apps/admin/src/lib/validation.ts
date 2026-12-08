@@ -84,62 +84,6 @@ export const auditLogQuerySchema = z
   });
 export type AuditLogQuery = z.infer<typeof auditLogQuerySchema>;
 
-export const DEVICE_OWNER_TYPES = ["STUDENT", "INSTRUCTOR"] as const;
-
-export const registerDeviceSchema = z
-  .object({
-    label: z.string().trim().min(2, "Enter a label of at least 2 characters.").max(120, "Keep the label under 120 characters."),
-    ownerType: z.enum(DEVICE_OWNER_TYPES, { error: "Choose STUDENT or INSTRUCTOR." }),
-    studentReference: z.string().trim().max(40).default(""),
-    instructorId: z.coerce.number().int().min(0).default(0),
-    verifiedInPerson: z.boolean().refine((v) => v === true, {
-      message: "Confirm that the owner's school ID was checked in person.",
-    }),
-  })
-  .superRefine((value, ctx) => {
-    if (value.ownerType === "STUDENT") {
-      if (!/^[A-Za-z0-9-]{3,40}$/.test(value.studentReference)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["studentReference"],
-          message: "Enter the school student number (3 to 40 letters or digits).",
-        });
-      }
-    } else if (value.instructorId < 1) {
-      ctx.addIssue({ code: "custom", path: ["instructorId"], message: "Choose the instructor who owns this device." });
-    }
-  });
-export type RegisterDeviceInput = z.infer<typeof registerDeviceSchema>;
-
-export const deviceListQuerySchema = z.object({
-  q: z.string().trim().max(60).default(""),
-  owner: z.enum(["all", "STUDENT", "INSTRUCTOR"]).default("all"),
-  status: z.enum(["all", "active", "inactive"]).default("all"),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
-});
-export type DeviceListQuery = z.infer<typeof deviceListQuerySchema>;
-
-export const issueCertificateSchema = z.object({
-  csrPem: z
-    .string()
-    .trim()
-    .min(40, "Paste the complete certificate signing request.")
-    .max(8000, "That is too long to be a signing request.")
-    .refine((v) => v.includes("BEGIN CERTIFICATE REQUEST") && v.includes("END CERTIFICATE REQUEST"), {
-      message: "Paste the complete certificate signing request, including its BEGIN and END lines.",
-    }),
-});
-
-export const revokeCertificateSchema = z.object({
-  reason: z.string().trim().min(5, "Give a reason of at least 5 characters.").max(255, "Keep the reason under 255 characters."),
-});
-
-export const certificateListQuerySchema = z.object({
-  status: z.enum(["all", "active", "expired", "revoked"]).default("all"),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
-});
-export type CertificateListQuery = z.infer<typeof certificateListQuerySchema>;
-
 export const profileNameSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your full name.").max(120, "Keep your name under 120 characters."),
 });
@@ -147,9 +91,4 @@ export const profileNameSchema = z.object({
 export const adminPasswordChangeSchema = z.object({
   currentPassword: z.string().min(1, "Enter your current password.").max(1024),
   newPassword: z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters."),
-});
-
-export const generalSettingsSchema = z.object({
-  systemName: z.string().trim().min(2, "Enter a system name of at least 2 characters.").max(80),
-  institutionName: z.string().trim().max(120, "Keep the institution name under 120 characters.").default(""),
 });

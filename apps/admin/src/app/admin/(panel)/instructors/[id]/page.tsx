@@ -77,7 +77,12 @@ export default async function InstructorDetailPage({ params }: { params: Promise
           </p>
         </div>
 
-        <InstructorActions id={instructor.id} fullName={instructor.fullName} isActive={instructor.isActive} />
+        <InstructorActions
+          id={instructor.id}
+          fullName={instructor.fullName}
+          isActive={instructor.isActive}
+          pendingChange={instructor.pendingChange}
+        />
       </section>
     </div>
   );

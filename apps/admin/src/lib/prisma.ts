@@ -15,8 +15,7 @@ import { PrismaClient } from "../generated/prisma/client";
  * Credentials are decoded, so passwords containing special characters work as
  * long as they are percent-encoded in the URL.
  */
-function adapterConfigFromEnv() {
-  const raw = process.env.DATABASE_URL;
+function adapterConfigFromEnv(raw: string | undefined) {
   if (!raw) {
     throw new Error(
       "DATABASE_URL is not set. Copy apps/admin/.env.example to apps/admin/.env and fill it in.",
@@ -44,20 +43,20 @@ function adapterConfigFromEnv() {
   };
 }
 
-function createPrismaClient() {
-  const adapter = new PrismaMariaDb(adapterConfigFromEnv());
+export function createAdminPrismaClient(databaseUrl = process.env.DATABASE_URL) {
+  const adapter = new PrismaMariaDb(adapterConfigFromEnv(databaseUrl));
   return new PrismaClient({ adapter });
 }
 
 // Next.js dev mode re-evaluates modules on every hot reload. Keep one client on
 // globalThis so reloads do not leak connection pools.
 const globalForPrisma = globalThis as unknown as {
-  prisma?: PrismaClient;
+  adminPrisma?: PrismaClient;
 };
 
 export const prisma: PrismaClient =
-  globalForPrisma.prisma ?? createPrismaClient();
+  globalForPrisma.adminPrisma ?? createAdminPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.adminPrisma = prisma;
 }

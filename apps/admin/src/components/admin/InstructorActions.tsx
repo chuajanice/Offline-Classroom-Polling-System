@@ -4,7 +4,19 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Copy, KeyRound, Trash2, UserCheck, UserX } from "lucide-react";
 
-type Props = { id: number; fullName: string; isActive: boolean };
+const operationLabels = {
+  ACTIVATE: "Activation",
+  DEACTIVATE: "Deactivation",
+  RESET_PASSWORD: "Password reset",
+  DELETE: "Account deletion",
+};
+
+type Props = {
+  id: number;
+  fullName: string;
+  isActive: boolean;
+  pendingChange: { id: string; operation: keyof typeof operationLabels; exportedAt: Date | null } | null;
+};
 
 async function callApi(url: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) {
   const response = await fetch(url, {
@@ -19,7 +31,7 @@ async function callApi(url: string, method: "PATCH" | "POST" | "DELETE", body?: 
   return data;
 }
 
-export function InstructorActions({ id, fullName, isActive }: Props) {
+export function InstructorActions({ id, fullName, isActive, pendingChange }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -51,35 +63,36 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
   const activate = () =>
     run(async () => {
       await callApi(`/api/admin/instructors/${id}/activate`, "PATCH");
-    }, `${fullName} has been activated.`);
+    }, "Activation queued.");
 
   const deactivate = () =>
     run(async () => {
       await callApi(`/api/admin/instructors/${id}/deactivate`, "PATCH", { reason });
       setDeactivating(false);
       setReason("");
-    }, `${fullName} has been deactivated and all open sessions were ended.`);
+    }, "Deactivation queued.");
 
   const resetPassword = () =>
     run(async () => {
       const data = await callApi(`/api/admin/instructors/${id}/reset-password`, "POST");
       setTemporaryPassword(data.temporaryPassword);
       setConfirmingReset(false);
-    }, "Temporary password created. Share it privately; it will not be shown again.");
+    }, "Password reset queued. Share the temporary password privately after Docker applies it.");
 
-  async function removeAccount() {
-    setBusy(true);
-    setMessage(null);
-    setError(null);
-    try {
+  const removeAccount = () =>
+    run(async () => {
       await callApi(`/api/admin/instructors/${id}`, "DELETE");
-      router.replace("/admin/instructors");
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The account could not be deleted.");
-      setBusy(false);
-    }
-  }
+      setConfirmingDelete(false);
+    }, "Account deletion queued.");
+
+  const cancelChange = () => {
+    if (!pendingChange) return;
+    return run(async () => {
+      await callApi(`/api/admin/instructors/${id}/pending-change/${pendingChange.id}`, "DELETE");
+      setTemporaryPassword(null);
+      setCopied(false);
+    }, "Pending change cancelled.");
+  };
 
   async function copyPassword() {
     if (!temporaryPassword) return;
@@ -107,7 +120,23 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
         </p>
       )}
 
-      {isActive ? (
+      {pendingChange && (
+        <div className="neu space-y-3 p-4">
+          <p className="text-sm font-semibold">{operationLabels[pendingChange.operation]} pending</p>
+          <p className="muted text-xs">
+            {pendingChange.exportedAt
+              ? "Apply the exported file on the Docker host, then pull again to confirm the result."
+              : "Export your changes and apply the file on the Docker host to update Pollify."}
+          </p>
+          {!pendingChange.exportedAt && (
+            <button type="button" className="btn w-full" onClick={cancelChange} disabled={busy}>
+              Cancel pending change
+            </button>
+          )}
+        </div>
+      )}
+
+      {!pendingChange && (isActive ? (
         <div className="space-y-3">
           {!deactivating ? (
             <button type="button" className="btn w-full" onClick={() => setDeactivating(true)} disabled={busy}>
@@ -117,7 +146,7 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
             <div className="neu space-y-3 p-4">
               <p className="text-sm font-semibold">Deactivate {fullName}?</p>
               <p className="muted text-xs">
-                The instructor cannot sign in until reactivated, and any open sessions end immediately. Classroom data is kept.
+                After the Docker host applies this change, the instructor loses access and their open sessions end.
               </p>
               <label htmlFor="reason" className="field-label">
                 Reason (recorded in the audit log)
@@ -149,19 +178,19 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
         <button type="button" className="btn btn-primary w-full" onClick={activate} disabled={busy}>
           <UserCheck size={18} aria-hidden /> Activate account
         </button>
-      )}
+      ))}
 
       <div className="space-y-3 border-t border-[var(--glass-border)] pt-6">
         <p className="text-sm font-semibold">Reset password</p>
         <p className="muted text-xs">
-          Creates a random temporary password and ends open sessions. The instructor must change it at next sign-in.
+          The temporary password takes effect after the Docker host applies the reset.
         </p>
-        {!confirmingReset && !temporaryPassword && (
+        {!pendingChange && !confirmingReset && !temporaryPassword && (
           <button type="button" className="btn w-full" onClick={() => setConfirmingReset(true)} disabled={busy}>
             <KeyRound size={18} aria-hidden /> Reset password
           </button>
         )}
-        {confirmingReset && (
+        {!pendingChange && confirmingReset && (
           <div className="flex gap-3">
             <button type="button" className="btn btn-primary flex-1" onClick={resetPassword} disabled={busy}>
               Confirm reset
@@ -186,12 +215,12 @@ export function InstructorActions({ id, fullName, isActive }: Props) {
           </div>
         )}
       </div>
-      {!isActive && (
+      {!pendingChange && !isActive && (
         <div className="space-y-3 border-t border-[var(--glass-border)] pt-6">
           {confirmingDelete ? (
             <div className="neu space-y-3 p-4">
               <p className="text-sm font-semibold">Permanently delete {fullName}?</p>
-              <p className="muted text-xs">Accounts with classroom, retake, or device records must stay deactivated to preserve their history.</p>
+              <p className="muted text-xs">Accounts with classroom, retake, or legacy device records stay deactivated to preserve their history.</p>
               <div className="flex gap-3">
                 <button type="button" className="btn flex-1" onClick={removeAccount} disabled={busy}>
                   Confirm deletion

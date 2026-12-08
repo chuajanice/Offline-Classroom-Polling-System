@@ -15,10 +15,8 @@ ENV_FILE = ROOT / "docker.env"
 CERTIFICATES = (
     ROOT / "certificates" / "pollify-key.pem",
     ROOT / "certificates" / "pollify-cert.pem",
-    ROOT / "certificates" / "pollify-admin-key.pem",
-    ROOT / "certificates" / "pollify-admin-cert.pem",
 )
-APP_SERVICE = "app"
+WAIT_TIMEOUT = "240"
 
 USAGE = """Usage: python3 docker.py <command>
 
@@ -27,18 +25,18 @@ Commands:
   down     Stop and remove the containers
   logs     Follow container logs
   status   Show container status
-  migrate  Apply database migrations in the app container
+  migrate  Apply checked-in migrations to Docker MySQL
   reset    Remove containers and all data volumes
   doctor   Check LAN settings, connections, containers, and certificate
 """
 
 
-def run_compose(arguments, *, options=None):
+def run_compose(arguments, *, options=None, input_text=None):
     """Run a Docker Compose command and report failures clearly."""
     if options is None:
         options = ["--env-file", str(ENV_FILE)]
     try:
-        result = subprocess.run(["docker", "compose", *options, *arguments], cwd=ROOT)
+        result = subprocess.run(["docker", "compose", *options, *arguments], cwd=ROOT, input=input_text, encoding="utf-8")
     except OSError as error:
         print(f"Could not run Docker Compose: {error}", file=sys.stderr)
         return 1
@@ -107,7 +105,32 @@ def up():
             print(f"Warning: certificate file is missing: {certificate.relative_to(ROOT)}", file=sys.stderr)
 
     # entrypoint.sh applies Prisma migrations when the app container starts.
-    return run_compose(["up", "-d", "--build"])
+    return run_compose(["up", "-d", "--build", "--remove-orphans"])
+
+
+def run_database_tool(command, *, input_text=None):
+    """Run a one-off command without starting or replacing the classroom container."""
+    if not ENV_FILE.is_file():
+        print("Copy docker.env.example to docker.env and configure it first.", file=sys.stderr)
+        return 1
+
+    result = run_compose(["build", "database-tools"])
+    if result:
+        return result
+
+    result = run_compose(["up", "-d", "--no-recreate", "--wait", "--wait-timeout", WAIT_TIMEOUT, "db"])
+    if result:
+        return result
+
+    return run_compose(
+        ["run", "--rm", "--no-deps", "-T", "database-tools", *command],
+        input_text=input_text,
+    )
+
+
+def migrate():
+    """Apply pending Prisma migrations from the current checkout."""
+    return run_database_tool(["./node_modules/.bin/prisma", "migrate", "deploy"])
 
 
 def read_docker_env():
@@ -269,12 +292,12 @@ def main(arguments):
     if command == "status":
         return run_compose(["ps"])
     if command == "migrate":
-        return run_compose(["exec", APP_SERVICE, "npx", "prisma", "migrate", "deploy"])
+        return migrate() if check_docker_compose() else 1
     if command == "doctor":
         return doctor()
     if command == "reset":
         try:
-            answer = input("This deletes the database, device CA, and audit export volumes. Type YES to continue: ")
+            answer = input("This deletes the database volume. Type YES to continue: ")
         except (EOFError, KeyboardInterrupt):
             print("Reset cancelled.")
             return 1
