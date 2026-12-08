@@ -10,10 +10,21 @@ Internet access may be needed to install tools, pull Docker images, and build up
 | Student | Joins with a session code and submits answers. When time runs out, Pollify grades the last answers saved by the server. The first Back or Home attempt shows a warning. The second saves the current score before leaving. |
 | System administrator | Manages instructor accounts, device enrollment, and audit logs through the host-only admin console. |
 
+## How to open Pollify
+
+| Situation | What to do |
+| --- | --- |
+| Set up the school Docker host for the first time | [Prepare the host](#1-prepare-the-school-host), [bind the classroom port](#2-bind-the-classroom-port-to-one-lan-address), [prepare HTTPS](#3-prepare-the-https-certificates), and [deploy](#4-deploy-or-update-locally). |
+| Update an existing Docker installation | Pull `janice` and run [`python deploy.py`](#4-deploy-or-update-locally). The container applies pending migrations during startup. |
+| Open an existing Docker installation for class | [Start the existing containers](#start-the-existing-docker-stack) and open the classroom HTTPS address. |
+| Preview on Windows without Docker | [Prepare the local database and build](#start-on-a-lan-ip-without-docker), then run the LAN startup commands. |
+| Join as a student or instructor | Connect to the approved LAN, trust the school's HTTPS CA, and open the full `https://<LAN_IP>:<APP_PORT>` address shared by the host. Students use the session code and instructors choose **Log in**. |
+
 ## 1. Prepare the school host
 
 - Install Git, Python 3, Docker Engine with Docker Compose **2.24.4 or newer**, and mkcert. For Windows with Docker Engine inside Ubuntu on WSL 2, follow the [tool installation guide](docs/DOCKER-SETUP.md#install-the-tools). In the commands below, use `python3` where your system uses that name for Python 3.
 - Connect the host and classroom devices to the approved school LAN. Find the host's school-network IPv4 address with `ipconfig` in Windows PowerShell or `ip -4 -brief addr` on Linux. Ask school IT for a DHCP reservation if possible so the address stays the same.
+
 On first setup, clone the `janice` branch and copy the environment template. If you already have the repo, switch to `janice` and keep your existing `docker.env`.
 
 ```bash
@@ -90,9 +101,11 @@ Docker mounts these four files from `certificates/`. On authorized instructor an
 
 ## 4. Deploy or update locally
 
-Start Docker on the school host. For updates, run `git pull --ff-only` on `janice` before deploying. Run the following from the repository root.
+Start Docker on the school host. Check that `docker.env`, the LAN bind override, and both HTTPS certificate pairs are in place. Run the following from the repository root for the first deployment or after pulling a new version.
 
 ```bash
+git switch janice
+git pull --ff-only
 docker compose --env-file docker.env config --quiet
 python deploy.py
 ```
@@ -110,20 +123,45 @@ Sign in as `admin@pollify.local` at `https://localhost:3001/admin/login` on the 
 
 **Before class**, test from a second device on the school Wi-Fi. Confirm that the join page opens without a certificate warning and that a test student can join by code and submit. Try one timed attempt and one repeated Back or Home attempt, then confirm the saved scores in the instructor's results. Check that the admin console remains reachable only from the host.
 
+### Start the existing Docker stack
+
+When the images have already been built and you are opening the same version for class, start Docker and run the following from the repository root. This uses the local images and also works when the internet is unavailable.
+
+```bash
+docker compose --env-file docker.env up -d --no-build --pull never --wait --wait-timeout 240
+python deploy.py health
+```
+
+Once the services are healthy, open the classroom URL shared with your students. If you just pulled an update, use the deployment commands above to build and start that version.
+
 ## Start on a LAN IP without Docker
 
-Use this for a local classroom preview from Windows PowerShell. From the repository root, check out `janice`. Set `DATABASE_URL` in `.env` to a local MySQL test database. Use the certificate pair from [step 3](#3-prepare-the-https-certificates) that includes your current Wi-Fi IPv4 address.
+### Prepare the Windows preview
 
-Run these commands for the first preview and after pulling changes.
+Install Git, Node.js with npm, and MySQL. Start MySQL and use a dedicated test database for the preview. In the repository root, copy `.env.example` to `.env` on first setup and set `DATABASE_URL` to that database. Keep an existing `.env` when updating. Prepare the classroom certificate pair from [step 3](#3-prepare-the-https-certificates) for the Wi-Fi IPv4 address you will use.
+
+For the first build or after pulling changes, run these in PowerShell from the repository root. Continue only after each command succeeds.
 
 ```powershell
 git switch janice
 git pull --ff-only
+Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue
 npm ci --include=dev
 npx prisma migrate deploy
 npm run db:generate
 npm run build
 ```
+
+| Command | What it applies |
+| --- | --- |
+| `npm ci --include=dev` | Installs the locked dependencies, including the tools Prisma and Tailwind need to build. |
+| `npx prisma migrate deploy` | Applies pending migrations to the MySQL database named in the `Datasource` line. For parallel sessions, the migration is `20261208113000_allow_parallel_activity_sessions`. |
+| `npm run db:generate` | Generates Prisma clients from the checked-out schema. |
+| `npm run build` | Builds the app used by `npm start`. |
+
+Use Prisma to apply checked-in migrations so it records them in the migration history. On Docker, the classroom container runs this step during startup. See [Prisma Migrate documentation](https://www.prisma.io/docs/cli/v7/migrate/deploy).
+
+### Open a built Windows preview
 
 Start Pollify on your Wi-Fi IPv4 address. Replace the example address with the one shown under your Wi-Fi adapter in `ipconfig`.
 
@@ -166,16 +204,12 @@ Use **Archive** to move an entry to **Archived sessions**. **Restore** returns i
 | `docker compose --env-file docker.env port app 3000` | Show the classroom port binding. Confirm it uses the intended address. |
 | `python docker.py down` | Stop the stack and keep its persistent volumes. |
 
-To start a previously built stack when the school has no Internet connection, use the images already on the host:
-
-```bash
-docker compose --env-file docker.env up -d --no-build --pull never --wait --wait-timeout 240
-python deploy.py health
-```
-
+- **Prisma `P2022` / missing column** — stop the native app and run `npx prisma migrate deploy` from the same PowerShell window. Verify that the `Datasource` database is the one Pollify uses. If Prisma reports no pending migrations, run `npx prisma migrate status` and check whether a shell `DATABASE_URL` or a Next.js environment file overrides the database setting. After the migration succeeds, restart the existing build or finish the build steps if they were still pending.
+- **Missing `dotenv/config` or Tailwind build package** — in PowerShell run `Remove-Item Env:NODE_ENV -ErrorAction SilentlyContinue` and then `npm ci --include=dev`. Generate Prisma again and rebuild.
+- **Certificate file missing** — set `POLLIFY_CERT_NAME` to the common filename prefix, such as `pollify` for `pollify-key.pem` and `pollify-cert.pem`.
 - **Certificate warning** — confirm the URL's IP appears in the classroom certificate and the device trusts the same issuing root. Run `openssl x509 -in certificates/pollify-cert.pem -noout -dates -ext subjectAltName` to check the certificate.
 - **Works on the host only** — check the classroom port binding, the approved firewall rules, and whether Wi-Fi client isolation blocks connections. If using WSL NAT, also check the Windows forwarding rule.
-- **The host LAN IP changed** — update `LAN_IP` and the relevant bind or forwarding address, then reissue the classroom certificate using the same CA. Schedule a brief interruption and use `python docker.py down` followed by the start command above so the containers mount the new files.
+- **The host LAN IP changed** — update `LAN_IP` and the relevant bind or forwarding address, then reissue the classroom certificate using the same CA. For Docker, use `python docker.py down` followed by [the existing-stack startup command](#start-the-existing-docker-stack) so the containers mount the new files. For a Windows preview, stop the app and rerun [its startup commands](#open-a-built-windows-preview) with the new bind IP.
 - **Deployment fails after an update** — use `python docker.py status` and `python docker.py logs` to check for a failed migration, certificate problem, or port conflict. Keep the persistent volumes while troubleshooting.
 
 ## Local development and administration
