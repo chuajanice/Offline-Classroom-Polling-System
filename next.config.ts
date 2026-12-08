@@ -13,12 +13,6 @@ const nextConfig: NextConfig = {
   partialPrefetching: false,
   turbopack: {
     root: projectRoot,
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
   },
 };
 

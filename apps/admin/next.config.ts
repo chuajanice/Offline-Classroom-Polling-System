@@ -8,12 +8,6 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   turbopack: {
     root: projectRoot,
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
   },
   async headers() {
     return [
