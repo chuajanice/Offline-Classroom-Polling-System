@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { activityHours, schoolSessionWindow } from "@/lib/schedule-dates";
 import { questionCreateData, toSummary } from "./activity.service";
 import { closeIfDeadlinePassed, lockActivity, openScheduledSession } from "./lifecycle";
+import { finalizeActivityTimeouts } from "./student.service";
 
 export async function scheduleSession(instructorId: number, activityId: number, date: string, now = new Date()) {
   return prisma.$transaction(async (tx) => {
@@ -46,6 +47,7 @@ export async function scheduleSession(instructorId: number, activityId: number, 
         scheduledOpensAt: opensAt,
         scheduledClosesAt: closesAt,
         studentCapacity: template.studentCapacity,
+        durationMinutes: template.durationMinutes,
         maxAttempts: template.maxAttempts,
         questions: { create: questionCreateData(template.questions) },
       },
@@ -82,13 +84,35 @@ export async function syncScheduledSessions(now = new Date(), instructorId?: num
     }),
     prisma.activity.findMany({
       where: {
-        ...owned, status: "OPEN", templateActivityId: { not: null }, scheduledClosesAt: { lte: now },
+        ...owned,
+        archivedAt: null,
+        templateActivityId: { not: null },
+        scheduledClosesAt: { lte: now },
+        OR: [
+          { status: "OPEN" },
+          {
+            status: "CLOSED",
+            closedAt: { equals: prisma.activity.fields.scheduledClosesAt },
+            // A student request can close the session before this worker finalizes the other attempts.
+            participants: {
+              some: {
+                OR: [1, 2].map((attemptNumber) => ({
+                  attemptStarts: { some: { attemptNumber } },
+                  submissions: { none: { attemptNumber } },
+                })),
+              },
+            },
+          },
+        ],
       },
-      select: { id: true },
+      select: { id: true, durationMinutes: true, scheduledClosesAt: true },
     }),
   ]);
   for (const session of due) await openScheduledSession(session.id, now);
-  for (const session of expired) await closeIfDeadlinePassed(session.id, now);
+  for (const session of expired) {
+    await closeIfDeadlinePassed(session.id, now);
+    await finalizeActivityTimeouts(session, now);
+  }
 }
 
 export async function getSchedule(instructorId: number, start: Date, end: Date, now = new Date()) {

@@ -6,8 +6,9 @@ import { schoolDateKey, schoolSessionWindow } from "../src/lib/schedule-dates";
 import { createActivity, publishActivity } from "../src/services/activity.service";
 import { createClassroom } from "../src/services/classroom.service";
 import { cancelScheduledSession, getSchedule, scheduleSession, syncScheduledSessions } from "../src/services/schedule.service";
+import { closeIfDeadlinePassed } from "../src/services/lifecycle";
 import { openActivity } from "../src/services/session.service";
-import { joinActivity, startAttempt, submitAnswers } from "../src/services/student.service";
+import { getStudentActivity, joinActivity, saveAttemptDraft, startAttempt, submitAnswers } from "../src/services/student.service";
 import { removeFixtures } from "./helpers/fixtures";
 
 const PREFIX = "scheduled-sessions-";
@@ -33,12 +34,13 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-async function makeTemplate(title: string, capacity = 1) {
+async function makeTemplate(title: string, capacity = 1, durationMinutes: number | null = null) {
   return createActivity(instructorId, {
     classroomId,
     title,
     instructions: null,
     maxAttempts: 1,
+    durationMinutes,
     studentCapacity: capacity,
     sessionStartMinute: 7 * 60,
     sessionEndMinute: 13 * 60,
@@ -121,4 +123,54 @@ it("opens and closes separate sessions, enforcing capacity atomically and isolat
   }, nextStart);
   assert.notEqual(nextParticipant.participantId, participant.id);
   assert.equal(await prisma.submission.count({ where: { participant: { activityId: second.id } } }), 0);
+});
+
+it("auto-submits timed calendar attempts at the earlier of the student's timer and the session close", async () => {
+  const template = await makeTemplate("Timed calendar session", 2, 30);
+  await publishActivity(instructorId, template.id, BEFORE);
+  const { id } = await scheduleSession(instructorId, template.id, "2030-05-02", BEFORE);
+  await syncScheduledSessions(START, instructorId);
+  const session = await prisma.activity.findUniqueOrThrow({ where: { id } });
+  assert.equal(session.durationMinutes, 30);
+  const choice = await prisma.choice.findFirstOrThrow({ where: { question: { activityId: id }, isCorrect: true } });
+  const draft = { attemptNumber: 1 as const, answers: [{ questionId: choice.questionId, choiceId: choice.id }] };
+
+  const early = await joinActivity(
+    { sessionCode: session.sessionCode!, studentId: "TIME-1", fullName: "Early Student" },
+    START,
+  );
+  const earlyStart = new Date(START.getTime() + 10 * 60_000);
+  const earlyDeadline = new Date(earlyStart.getTime() + 30 * 60_000);
+  await startAttempt(id, early.token, earlyStart);
+  await saveAttemptDraft(id, early.token, draft, earlyStart);
+  const earlyView = await getStudentActivity(id, early.token, earlyStart);
+  assert.equal(earlyView.attempt.deadline, earlyDeadline.toISOString());
+  const earlyResult = await getStudentActivity(id, early.token, earlyDeadline);
+  assert.equal(earlyResult.activity.status, "OPEN");
+  assert.equal(earlyResult.results[0]?.score, 1);
+
+  const lateStart = new Date(END.getTime() - 5 * 60_000);
+  const late = await joinActivity(
+    { sessionCode: session.sessionCode!, studentId: "TIME-2", fullName: "Late Student" },
+    lateStart,
+  );
+  await startAttempt(id, late.token, lateStart);
+  await saveAttemptDraft(id, late.token, draft, lateStart);
+  const lateView = await getStudentActivity(id, late.token, lateStart);
+  assert.equal(lateView.attempt.deadline, END.toISOString());
+
+  // Another request can mark the session closed before the scheduler saves
+  // this student's attempt. No student or results page is needed to finish it.
+  assert.equal(await closeIfDeadlinePassed(id, END), true);
+  await syncScheduledSessions(END, instructorId);
+  const saved = await prisma.submission.findUniqueOrThrow({
+    where: { participantId_attemptNumber: { participantId: late.participantId, attemptNumber: 1 } },
+    include: { answers: true },
+  });
+  assert.equal(saved.submittedAt.toISOString(), END.toISOString());
+  assert.equal(Number(saved.score), 1);
+  assert.equal(saved.answers.length, 1);
+
+  await syncScheduledSessions(END, instructorId);
+  assert.equal(await prisma.submission.count({ where: { participant: { activityId: id } } }), 2);
 });

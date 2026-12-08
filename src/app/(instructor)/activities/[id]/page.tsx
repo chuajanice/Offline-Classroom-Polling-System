@@ -107,6 +107,12 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
           </CardContent>
         </Card>
         <Card size="sm">
+          <CardHeader><CardDescription>Answering time per attempt</CardDescription></CardHeader>
+          <CardContent className="font-medium">
+            {activity.durationMinutes === null ? "No separate limit" : `${activity.durationMinutes} min`}
+          </CardContent>
+        </Card>
+        <Card size="sm">
           <CardHeader><CardDescription>Attempts</CardDescription></CardHeader>
           <CardContent className="font-medium">
             {activity.maxAttempts === 2 ? "2 (one retake)" : "1"}

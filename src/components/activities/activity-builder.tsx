@@ -346,20 +346,6 @@ export function ActivityBuilder({
                 />
                 {err("closesAt")}
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="durationMinutes">Answering time limit in minutes (optional)</Label>
-                <Input
-                  id="durationMinutes"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={ACTIVITY_LIMITS.DURATION_MAX_MINUTES}
-                  value={form.durationMinutes}
-                  onChange={(e) => set("durationMinutes", e.target.value)}
-                  aria-invalid={Boolean(errors.durationMinutes)}
-                />
-                {err("durationMinutes")}
-              </div>
             </>
           ) : (
             <>
@@ -385,6 +371,23 @@ export function ActivityBuilder({
               value={form.studentCapacity} onChange={(e) => set("studentCapacity", e.target.value)}
               aria-invalid={Boolean(errors.studentCapacity)} />
             {err("studentCapacity")}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="durationMinutes">Answering time limit in minutes (optional)</Label>
+            <Input
+              id="durationMinutes"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={ACTIVITY_LIMITS.DURATION_MAX_MINUTES}
+              value={form.durationMinutes}
+              onChange={(e) => set("durationMinutes", e.target.value)}
+              aria-invalid={Boolean(errors.durationMinutes)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Starts when each student starts an attempt. The attempt still ends if the session closes first.
+            </p>
+            {err("durationMinutes")}
           </div>
           <div className="space-y-2">
             <Label htmlFor="maxAttempts">Attempts allowed</Label>

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import next from "next";
 
 const dev = process.argv.includes("--dev");
-const hostname = dev ? "127.0.0.1" : "0.0.0.0";
+const hostname = dev ? "127.0.0.1" : process.env.CLASSROOM_BIND_IP || "0.0.0.0";
 const port = Number(process.env.PORT) || 3000;
 
 const certificatesDirectory = join(process.cwd(), "certificates");
@@ -29,9 +29,11 @@ async function startServer() {
     handle(req, res);
   }).listen(port, hostname, () => {
     console.log(`Pollify HTTPS server running at:`);
-    console.log(`  Local: https://localhost:${port}`);
-    if (!dev && process.env.LAN_IP) console.log(`  LAN:   https://${process.env.LAN_IP}:${port}`);
-    console.log(`  Host:  https://pollify.home.arpa:${port}`);
+    if (hostname === "0.0.0.0" || hostname === "127.0.0.1") {
+      console.log(`  Local: https://localhost:${port}`);
+    }
+    const lanIp = hostname === "0.0.0.0" ? process.env.LAN_IP : hostname;
+    if (!dev && lanIp && lanIp !== "127.0.0.1") console.log(`  LAN:   https://${lanIp}:${port}`);
     console.log(`  Bind:  ${hostname}:${port}`);
   });
 }

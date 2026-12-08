@@ -320,7 +320,10 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
           <CardContent className="space-y-4">
             <ol className="list-decimal space-y-2 pl-5 text-sm">
               {view.activity.durationMinutes !== null ? (
-                <li>Your answering timer starts when you press Start activity.</li>
+                <li>
+                  You have {view.activity.durationMinutes} min after pressing Start activity.
+                  {view.activity.closesAt && " If the session closes first, your saved answers are submitted then."}
+                </li>
               ) : view.activity.closesAt && (
                 <li>You can answer until the session closes.</li>
               )}

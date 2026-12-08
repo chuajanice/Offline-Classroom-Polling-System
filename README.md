@@ -110,13 +110,42 @@ Sign in as `admin@pollify.local` at `https://localhost:3001/admin/login` on the 
 
 **Before class**, test from a second device on the school Wi-Fi. Confirm that the join page opens without a certificate warning and that a test student can join by code and submit. Try one timed attempt and one repeated Back or Home attempt, then confirm the saved scores in the instructor's results. Check that the admin console remains reachable only from the host.
 
+## Start on a LAN IP without Docker
+
+Use this for a local classroom preview from Windows PowerShell. From the repository root, check out `janice`. Set `DATABASE_URL` in `.env` to a local MySQL test database. Use the certificate pair from [step 3](#3-prepare-the-https-certificates) that includes your current Wi-Fi IPv4 address.
+
+Run these commands for the first preview and after pulling changes.
+
+```powershell
+git switch janice
+git pull --ff-only
+npm ci --include=dev
+npx prisma migrate deploy
+npm run db:generate
+npm run build
+```
+
+Start Pollify on your Wi-Fi IPv4 address. Replace the example address with the one shown under your Wi-Fi adapter in `ipconfig`.
+
+```powershell
+$env:NODE_ENV = "production"
+$env:CLASSROOM_BIND_IP = "192.168.254.115"
+$env:PORT = "3005"
+$env:POLLIFY_CERT_NAME = "pollify"
+npm start
+```
+
+`CLASSROOM_BIND_IP` limits the classroom listener to that address. Open `https://192.168.254.115:3005` from devices on the approved LAN, including the host. Use the certificate prefix `pollify` for `pollify-cert.pem` and `pollify-key.pem`, or `pollifysnet` if that pair covers the current IP. Press Ctrl+C to stop. For subsequent starts with the same build, run only the second command block.
+
 ## Schedule activities
 
-1. Create an activity and enter its opening time, closing time, and student limit. These are session hours in Manila time. For an overnight session, enter the next morning's closing time.
+1. Create an activity and enter its opening time, closing time, and student limit. The session hours use Manila time. For an overnight session, enter the next morning's closing time. Set an **answering time limit** in minutes if each attempt should have its own timer.
 2. Publish the activity and open **Schedule**. Drag its card onto a date, or select **Choose dates** and click or tap a day. Place the same card on another day to schedule another group.
 3. Share the join code shown in the calendar once the session opens. Each placement keeps its own student list and results. The host must be running for the session to open automatically.
 
-The limit counts distinct students admitted to that session. A student whose access is restored keeps their original place. The session closes for everyone at the scheduled closing time. Cancel an upcoming placement from the calendar or close a running session from its activity page.
+The student limit counts distinct students admitted to that session. A student whose access is restored keeps their original place. The answering timer starts when a student presses **Start activity**. Pollify auto-submits saved answers at the earlier of the student's timer or the scheduled closing time. For a 30-minute answering limit in a session that closes at 1:00 PM, a student who starts at 12:50 PM has 10 minutes.
+
+Each calendar placement keeps the settings it had when scheduled. To change the timer for an existing upcoming placement, edit and republish the activity, then cancel and recreate that placement. Close a running session from its activity page.
 
 ## 5. Useful commands and troubleshooting
 
