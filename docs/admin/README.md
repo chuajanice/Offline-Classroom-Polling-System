@@ -17,6 +17,40 @@ classroom app. It is reachable only from the admin computer and the addresses li
 
 For a container deployment and first-time admin setup, see [Docker setup](../DOCKER-SETUP.md).
 
+## Run the admin console on Windows
+
+The batch launcher is for the native Windows setup, where the classroom app and MySQL also run directly on the computer. It uses the same database and Prisma schema as the classroom app. The default Docker stack runs its own admin service and keeps device enrollment inside its container network.
+
+### One-time setup
+
+1. Start MySQL. Apply any pending migrations from the repository root using the [Windows classroom setup commands](../../README.md#prepare-the-windows-preview).
+2. Copy `apps/admin/.env.example` to `apps/admin/.env`. Set `DATABASE_URL` to the same MySQL server and database as the classroom preview. Use `PORT=3001` and an empty `ADMIN_ALLOWED_IPS=` to keep admin access local. Leave the classroom port separate.
+3. Set `ADMIN_CERT_DIR="../../certificates"` if you generated `pollify-admin-cert.pem` and `pollify-admin-key.pem` with the [repository certificate instructions](../../README.md#3-prepare-the-https-certificates). Use the existing pair if it already covers localhost.
+4. For device enrollment, set the same `ENROLLMENT_SHARED_SECRET` in both apps. Keep the classroom `ADMIN_INTERNAL_URL=http://127.0.0.1:3002` and set the admin device CA directory and passphrase. Reuse the existing CA files and passphrase if devices have already enrolled.
+
+From the repository root, run this once and after each update to install dependencies, generate the admin Prisma client, and build the console:
+
+```powershell
+.\start-admin.bat setup
+```
+
+If you need to create the first administrator or initialize a new device CA, run these from `apps/admin` after setup. Skip the CA command if you already have a CA you intend to keep.
+
+```powershell
+npm run seed:admin
+npm run ca:create
+```
+
+### Daily startup
+
+Double-click `start-admin.bat` in the repository root or run it from PowerShell:
+
+```powershell
+.\start-admin.bat
+```
+
+Open `https://localhost:3001/admin/login` on the same computer. Keep the terminal window open while using Admin and press Ctrl+C to stop it.
+
 ## Main pages
 
 | Page | Route | Purpose |

@@ -17,6 +17,7 @@ Internet access may be needed to install tools, pull Docker images, and build up
 | Set up the school Docker host for the first time | [Prepare the host](#1-prepare-the-school-host), [bind the classroom port](#2-bind-the-classroom-port-to-one-lan-address), [prepare HTTPS](#3-prepare-the-https-certificates), and [deploy](#4-deploy-or-update-locally). |
 | Update an existing Docker installation | Pull `janice` and run [`python deploy.py`](#4-deploy-or-update-locally). The container applies pending migrations during startup. |
 | Open an existing Docker installation for class | [Start the existing containers](#start-the-existing-docker-stack) and open the classroom HTTPS address. |
+| Run the admin console on Windows | [Set up the admin console and run `start-admin.bat`](#start-admin-on-windows-without-docker). |
 | Preview on Windows without Docker | [Prepare the local database and build](#start-on-a-lan-ip-without-docker), then run the LAN startup commands. |
 | Join as a student or instructor | Connect to the approved LAN, trust the school's HTTPS CA, and open the full `https://<LAN_IP>:<APP_PORT>` address shared by the host. Students use the session code and instructors choose **Log in**. |
 
@@ -174,6 +175,19 @@ npm start
 ```
 
 `CLASSROOM_BIND_IP` limits the classroom listener to that address. Open `https://192.168.254.115:3005` from devices on the approved LAN, including the host. Use the certificate prefix `pollify` for `pollify-cert.pem` and `pollify-key.pem`, or `pollifysnet` if that pair covers the current IP. Press Ctrl+C to stop. For subsequent starts with the same build, run only the second command block.
+
+## Start Admin on Windows without Docker
+
+Use this with the Windows classroom preview and local MySQL. The admin console runs in its own terminal and reads its settings from `apps/admin/.env`. [Set up the shared database and admin certificate](docs/admin/README.md#run-the-admin-console-on-windows).
+
+From the repository root, run the first command once or after pulling updates. Then run the second command whenever you need the admin console, or double-click `start-admin.bat`.
+
+```powershell
+.\start-admin.bat setup
+.\start-admin.bat
+```
+
+On the admin computer, open `https://localhost:3001/admin/login` with the launcher window open. The classroom app keeps its own startup command and LAN address.
 
 ## Schedule activities
 
