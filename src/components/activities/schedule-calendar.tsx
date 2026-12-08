@@ -7,8 +7,11 @@ import { ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
+import { ACTIVITY_LIMITS } from "@/lib/activity-rules";
 import type { ActivitySummaryDto } from "@/lib/dto-types";
 import { requestJson } from "@/lib/request-json";
 import { formatSessionHours, schoolDateKey, schoolMinute } from "@/lib/schedule-dates";
@@ -30,6 +33,10 @@ type ActivityCard = {
 
 type CalendarSession = ActivitySummaryDto & { participantCount: number };
 
+function sessionTitle(session: CalendarSession) {
+  return `${session.title} · ${session.sectionLabel ?? `Session #${session.id}`}`;
+}
+
 function sessionLabel(session: CalendarSession, now: number) {
   if (session.archivedAt || session.classroomArchived) return "Archived";
   if (session.status === "OPEN") return "Open";
@@ -49,6 +56,7 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
 }) {
   const router = useRouter();
   const { toast } = useToast();
+  const [sectionLabel, setSectionLabel] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -91,7 +99,7 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
     if (writing.current || !activities.some((activity) => activity.id === activityId)) return;
     writing.current = true;
     setBusy(true);
-    const result = await requestJson("POST", "/api/schedule", { activityId, date });
+    const result = await requestJson("POST", "/api/schedule", { activityId, date, sectionLabel });
     writing.current = false;
     setBusy(false);
     if (!result.ok) {
@@ -100,6 +108,7 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
     }
     setViewDate(date);
     setSelected(null);
+    setSectionLabel("");
     toast({ title: "Session scheduled", description: "The join code will appear when it opens." });
     router.refresh();
   }
@@ -201,9 +210,9 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
                 <ul className="hidden space-y-1 sm:block">
                   {daySessions.slice(0, 3).map((session) => (
                     <li key={session.id}>
-                      <Link href={`/activities/${session.id}`} title={session.title}
+                      <Link href={`/activities/${session.id}`} title={sessionTitle(session)}
                         className="block truncate rounded bg-primary/10 px-1.5 py-1 text-xs text-foreground hover:underline">
-                        {session.title}
+                        {sessionTitle(session)}
                       </Link>
                     </li>
                   ))}
@@ -223,7 +232,7 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
             return (
               <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
                 <div className="min-w-0">
-                  <Link href={`/activities/${session.id}`} className="font-medium hover:underline">{session.title}</Link>
+                  <Link href={`/activities/${session.id}`} className="font-medium hover:underline">{sessionTitle(session)}</Link>
                   <p className="text-xs text-muted-foreground">{session.classroomName} · {hours} · {session.participantCount}{session.studentCapacity === null ? "" : `/${session.studentCapacity}`} students</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -243,9 +252,19 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
       </Card>
 
       <section aria-labelledby="published-activities" className="space-y-3">
-        <div>
-          <h2 id="published-activities" className="text-lg font-semibold">Published activities</h2>
-          <p className="text-sm text-muted-foreground">Drag a card to a date, or select a card and choose a date. Use the same card again for another group.</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="published-activities" className="text-lg font-semibold">Published activities</h2>
+            <p className="text-sm text-muted-foreground">Drag a card to a date, or use Choose dates. You can place activities in the same time slot.</p>
+          </div>
+          {activities.length > 0 && (
+            <div className="space-y-1">
+              <Label htmlFor="section-label">Section name (optional)</Label>
+              <Input id="section-label" value={sectionLabel} disabled={busy}
+                onChange={(event) => setSectionLabel(event.target.value)}
+                maxLength={ACTIVITY_LIMITS.SECTION_LABEL_MAX} placeholder="e.g. Section A" />
+            </div>
+          )}
         </div>
         {activities.length === 0 && <p className="text-sm text-muted-foreground">Publish an activity with session hours to schedule it.</p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -287,7 +306,7 @@ export function ScheduleCalendar({ activities, sessions, month, today, previous,
       </section>
 
       <ConfirmDialog open={cancel !== null} onOpenChange={(open) => { if (!open) setCancel(null); }}
-        title="Cancel this scheduled session?" description="The calendar entry will be removed."
+        title="Cancel this scheduled session?" description={cancel ? `${sessionTitle(cancel)} will be removed from the calendar.` : ""}
         confirmLabel="Cancel session" pending={busy} onConfirm={cancelSession} />
     </div>
   );

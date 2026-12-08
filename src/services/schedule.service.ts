@@ -5,7 +5,13 @@ import { questionCreateData, toSummary } from "./activity.service";
 import { closeIfDeadlinePassed, lockActivity, openScheduledSession } from "./lifecycle";
 import { finalizeActivityTimeouts } from "./student.service";
 
-export async function scheduleSession(instructorId: number, activityId: number, date: string, now = new Date()) {
+export async function scheduleSession(
+  instructorId: number,
+  activityId: number,
+  date: string,
+  now = new Date(),
+  sectionLabel: string | null = null,
+) {
   return prisma.$transaction(async (tx) => {
     await lockActivity(tx, activityId);
     const template = await tx.activity.findFirst({
@@ -27,19 +33,15 @@ export async function scheduleSession(instructorId: number, activityId: number, 
     if (!hours) throw new AppError(409, "NO_SESSION_HOURS", "Set the activity's opening and closing times first.");
 
     const { opensAt, closesAt } = schoolSessionWindow(date, hours.start, hours.end);
-    if (!Number.isFinite(opensAt.getTime()) || opensAt < now || opensAt.getUTCFullYear() > 9998) {
-      throw new AppError(400, "PAST_SESSION", "Choose a date when the activity's opening time is still ahead.");
+    if (!Number.isFinite(opensAt.getTime()) || closesAt <= now || opensAt.getUTCFullYear() > 9998) {
+      throw new AppError(400, "PAST_SESSION", "Choose a date when the activity's closing time is still ahead.");
     }
-    const conflict = await tx.activity.findFirst({
-      where: { templateActivityId: activityId, scheduledOpensAt: { lt: closesAt }, scheduledClosesAt: { gt: opensAt } },
-      select: { id: true },
-    });
-    if (conflict) throw new AppError(409, "SESSION_OVERLAP", "This activity already has a session during those hours.");
 
     // Each occurrence owns its question version, participants and results.
     return tx.activity.create({
       data: {
         templateActivityId: activityId,
+        sectionLabel,
         classroomId: template.classroomId,
         title: template.title,
         instructions: template.instructions,
@@ -135,7 +137,7 @@ export async function getSchedule(instructorId: number, start: Date, end: Date, 
         classroom: { select: { classroomName: true, archivedAt: true } },
         _count: { select: { questions: true, participants: true } },
       },
-      orderBy: { scheduledOpensAt: "asc" },
+      orderBy: [{ scheduledOpensAt: "asc" }, { id: "asc" }],
     }),
   ]);
 

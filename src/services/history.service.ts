@@ -18,6 +18,7 @@ export async function listSessionHistory(
         ...(filters.query ? [{
           OR: [
             { title: { contains: filters.query } },
+            { sectionLabel: { contains: filters.query } },
             { sessionCode: { contains: filters.query } },
             { classroom: { classroomName: { contains: filters.query } } },
           ],
@@ -28,6 +29,7 @@ export async function listSessionHistory(
     select: {
       id: true,
       title: true,
+      sectionLabel: true,
       sessionCode: true,
       openedAt: true,
       closedAt: true,

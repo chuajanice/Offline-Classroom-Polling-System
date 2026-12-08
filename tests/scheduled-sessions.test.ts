@@ -64,14 +64,13 @@ it("calculates overnight availability in Manila time", () => {
   assert.equal(closesAt.getTime() - opensAt.getTime(), 2 * 60 * 60 * 1000);
 });
 
-it("requires publication and ownership, rejects duplicate placement, and allows upcoming cancellation", async () => {
+it("requires publication and ownership, rejects expired placement, and allows upcoming cancellation", async () => {
   const template = await makeTemplate("Calendar authorization");
   await assert.rejects(scheduleSession(instructorId, template.id, "2030-05-02", BEFORE), { code: "NOT_FOUND" });
   await publishActivity(instructorId, template.id, BEFORE);
   await assert.rejects(scheduleSession(otherInstructorId, template.id, "2030-05-02", BEFORE), { code: "NOT_FOUND" });
   await assert.rejects(scheduleSession(instructorId, template.id, "2030-04-30", BEFORE), { code: "PAST_SESSION" });
   const first = await scheduleSession(instructorId, template.id, "2030-05-02", BEFORE);
-  await assert.rejects(scheduleSession(instructorId, template.id, "2030-05-02", BEFORE), { code: "SESSION_OVERLAP" });
   await assert.rejects(cancelScheduledSession(otherInstructorId, first.id, BEFORE), { code: "SESSION_UNAVAILABLE" });
   await cancelScheduledSession(instructorId, first.id, BEFORE);
   assert.equal(await prisma.activity.findUnique({ where: { id: first.id } }), null);
@@ -249,4 +248,46 @@ it("keeps separate closed-session records, answers and PDFs through archive and 
   assert.equal(await prisma.participant.count({ where: { activityId: automatic.id } }), 1);
   assert.equal((await getSessionParticipant(instructorId, automatic.id, secondStudent.participantId))
     .submissions[0].answers[0].choice.choiceText, "Three");
+});
+
+it("runs multiple sections and different activities in the same time slot", async () => {
+  const firstTemplate = await makeTemplate("Shared activity");
+  const otherTemplate = await makeTemplate("Different activity");
+  await publishActivity(instructorId, firstTemplate.id, BEFORE);
+  await publishActivity(instructorId, otherTemplate.id, BEFORE);
+
+  const date = "2030-05-02";
+  const [sectionA, sectionB] = await Promise.all([
+    scheduleSession(instructorId, firstTemplate.id, date, BEFORE, "Section A"),
+    scheduleSession(instructorId, firstTemplate.id, date, BEFORE, "Section B"),
+  ]);
+  await syncScheduledSessions(START, instructorId);
+  const later = new Date(START.getTime() + 60_000);
+  const different = await scheduleSession(instructorId, otherTemplate.id, date, later, "Section C");
+  const slots = [sectionA, sectionB, different];
+  const calendar = await getSchedule(instructorId, BEFORE, END, later);
+  const parallel = calendar.sessions.filter((session) => slots.some(({ id }) => id === session.id));
+  assert.equal(parallel.length, 3);
+  assert.deepEqual(new Set(parallel.map((session) => session.sectionLabel)), new Set(["Section A", "Section B", "Section C"]));
+  assert.ok(parallel.every((session) =>
+    session.status === "OPEN" && session.opensAt === START.toISOString() && session.closesAt === END.toISOString(),
+  ));
+  assert.equal(new Set(parallel.map((session) => session.sessionCode)).size, 3);
+
+  const enrolled = await Promise.all(parallel.map((session) => joinActivity({
+    sessionCode: session.sessionCode!, studentId: "PARALLEL-01", fullName: "Parallel Student",
+  }, later)));
+  assert.equal(new Set(enrolled.map((student) => student.participantId)).size, 3);
+  const first = parallel.find((session) => session.id === sectionA.id)!;
+  await assert.rejects(joinActivity({
+    sessionCode: first.sessionCode!, studentId: "PARALLEL-02", fullName: "Another Student",
+  }, later), { code: "SESSION_FULL" });
+
+  await closeActivity(instructorId, sectionA.id, later);
+  const active = await getSchedule(instructorId, BEFORE, END, later);
+  assert.equal(active.sessions.find((session) => session.id === sectionB.id)?.status, "OPEN");
+  assert.equal(active.sessions.find((session) => session.id === different.id)?.status, "OPEN");
+  const history = await listSessionHistory(instructorId, { archived: false, query: "Section A" }, later);
+  assert.ok(history.some((session) => session.id === sectionA.id && session.sectionLabel === "Section A"));
+  await assert.rejects(scheduleSession(instructorId, firstTemplate.id, date, END), { code: "PAST_SESSION" });
 });

@@ -45,6 +45,7 @@ type SummaryRow = {
   sessionStartMinute: number | null;
   sessionEndMinute: number | null;
   templateActivityId: number | null;
+  sectionLabel: string | null;
   maxAttempts: number;
   createdAt: Date;
   updatedAt: Date;
@@ -110,6 +111,7 @@ export function toSummary(row: SummaryRow): ActivitySummaryDto {
     sessionStartMinute: row.sessionStartMinute,
     sessionEndMinute: row.sessionEndMinute,
     templateActivityId: row.templateActivityId,
+    sectionLabel: row.sectionLabel,
     maxAttempts: row.maxAttempts,
     questionCount: row._count.questions,
     createdAt: row.createdAt.toISOString(),

@@ -49,7 +49,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
                 {scheduledSession ? (activity.status === "DRAFT" ? "Scheduled session" : activity.status === "OPEN" ? "Open session" : "Closed session") : activity.isPublished ? "Published" : "Draft"}
               </Badge>
             </div>
-            <p className="text-sm text-muted-foreground">{activity.classroomName}</p>
+            <p className="text-sm text-muted-foreground">{activity.classroomName}{activity.sectionLabel && ` · ${activity.sectionLabel}`}</p>
           </div>
           <ActivityActions
             activityId={activity.id}

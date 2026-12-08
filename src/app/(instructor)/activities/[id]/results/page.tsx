@@ -86,6 +86,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
           <Detail label="Questions" value={`${data.activity.questionCount} (maximum score ${data.activity.maxScore})`} />
           {record && (
             <>
+              {record.sectionLabel && <Detail label="Section" value={record.sectionLabel} />}
               <Detail label="Session code" value={record.sessionCode ?? "—"} />
               <Detail label="Student limit" value={record.studentCapacity === null ? "No limit" : String(record.studentCapacity)} />
               <Detail label="Answering time" value={record.durationMinutes === null ? "No separate limit" : `${record.durationMinutes} min per attempt`} />

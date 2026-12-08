@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     const instructor = await requireInstructorApi();
     const input = parseDottedOrThrow(scheduleSessionInputSchema, await readJsonBody(request));
-    const session = await scheduleSession(instructor.id, input.activityId, input.date);
+    const session = await scheduleSession(instructor.id, input.activityId, input.date, new Date(), input.sectionLabel);
     return jsonOk({ session }, 201);
   } catch (error) {
     return errorResponse(error);

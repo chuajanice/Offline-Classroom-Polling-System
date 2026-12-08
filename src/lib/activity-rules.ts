@@ -13,6 +13,7 @@ export const ACTIVITY_LIMITS = {
   POINTS_MAX: 100,
   DURATION_MAX_MINUTES: 1440,
   STUDENT_CAPACITY_MAX: 10000,
+  SECTION_LABEL_MAX: 80,
 } as const;
 
 /** Field key -> message. Nested keys use dots, e.g. "questions.0.choices.1.choiceText". */

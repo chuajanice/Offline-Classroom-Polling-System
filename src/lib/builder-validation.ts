@@ -97,6 +97,7 @@ export type ActivityInput = z.output<typeof activityInputSchema>;
 export const scheduleSessionInputSchema = z.object({
   activityId: z.number().int().positive().max(2_147_483_647),
   date: z.iso.date({ error: "Choose a valid calendar date." }),
+  sectionLabel: optionalText(ACTIVITY_LIMITS.SECTION_LABEL_MAX, "Section name"),
 });
 
 // ---- parsing helpers -------------------------------------------------------

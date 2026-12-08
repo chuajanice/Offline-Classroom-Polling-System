@@ -120,6 +120,7 @@ model Activity {
   sessionStartMinute Int? @map("session_start_minute")
   sessionEndMinute   Int? @map("session_end_minute")
   templateActivityId Int? @map("template_activity_id")
+  sectionLabel       String? @map("section_label") @db.VarChar(80)
 
   templateActivity Activity?  @relation("ScheduledActivity", fields: [templateActivityId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   scheduledSessions Activity[] @relation("ScheduledActivity")
@@ -129,7 +130,7 @@ model Activity {
 
   // Serves "activities of a classroom, filtered by status" and the FK.
   @@index([classroomId, status])
-  @@unique([templateActivityId, scheduledOpensAt])
+  @@index([templateActivityId, scheduledOpensAt])
   @@index([status, scheduledOpensAt])
   @@index([status, scheduledClosesAt])
   @@map("activities")

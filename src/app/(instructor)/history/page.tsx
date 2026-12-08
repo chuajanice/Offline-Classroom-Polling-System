@@ -47,7 +47,7 @@ export default async function SessionHistoryPage({ searchParams }: {
         <form action="/history" className="flex w-full gap-2 sm:w-auto">
           {archived && <input type="hidden" name="archived" value="1" />}
           {activityId && <input type="hidden" name="activityId" value={activityId} />}
-          <Input type="search" name="q" aria-label="Search sessions" placeholder="Activity, classroom, or code"
+          <Input type="search" name="q" aria-label="Search sessions" placeholder="Activity, section, or code"
             defaultValue={query} maxLength={150} />
           <Button type="submit" variant="outline">Search</Button>
         </form>
@@ -65,7 +65,7 @@ export default async function SessionHistoryPage({ searchParams }: {
                 <CardContent className="flex flex-wrap items-center justify-between gap-4">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href={`/activities/${session.id}/results`} className="font-semibold hover:underline">{session.title}</Link>
+                      <Link href={`/activities/${session.id}/results`} className="font-semibold hover:underline">{session.title}{session.sectionLabel && ` · ${session.sectionLabel}`}</Link>
                       <Badge variant="outline">{archived ? "Archived" : "Closed"}</Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">
