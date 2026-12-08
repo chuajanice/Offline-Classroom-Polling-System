@@ -1,4 +1,4 @@
-import { CalendarDays, ClipboardList, LayoutDashboard, School, type LucideIcon } from "lucide-react";
+import { CalendarDays, ClipboardList, History, LayoutDashboard, School, type LucideIcon } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
 
@@ -8,6 +8,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/classrooms", label: "Classrooms", icon: School },
   { href: "/activities", label: "Activities", icon: ClipboardList },
   { href: "/schedule", label: "Schedule", icon: CalendarDays },
+  { href: "/history", label: "History", icon: History },
 ];
 
 export function isActivePath(pathname: string, href: string): boolean {

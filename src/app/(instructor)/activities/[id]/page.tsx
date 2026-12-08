@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { QuestionReview } from "@/components/activities/question-review";
 import { ActivityActions } from "@/components/activities/activity-actions";
 import { toPositiveId } from "@/lib/builder-validation";
 import { formatSessionHours, schoolDateKey, schoolMinute, SCHOOL_TIME_ZONE } from "@/lib/schedule-dates";
@@ -10,7 +11,7 @@ import { orNotFound } from "@/lib/page-helpers";
 import { requireInstructor } from "@/lib/session";
 import { getActivity } from "@/services/activity.service";
 import { notFound } from "next/navigation";
-import { ChevronLeft, CircleCheck } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
 export const metadata = { title: "Activity" };
 
@@ -127,47 +128,13 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
         </Card>
       )}
 
-      <section aria-labelledby="qs" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 id="qs" className="text-lg font-semibold">
-            Questions ({activity.questions.length})
-          </h2>
-          {activity.status === "DRAFT" && !activity.archivedAt && !scheduledSession && (
-            <Link href={`/activities/${activity.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Edit questions
-            </Link>
-          )}
-        </div>
-        {activity.questions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No questions yet.</p>
-        ) : (
-          activity.questions.map((q) => (
-            <Card key={q.id} size="sm">
-              <CardHeader>
-                <CardTitle className="text-base">
-                  {q.position}. {q.questionText}
-                </CardTitle>
-                <CardDescription>{q.points} {q.points === 1 ? "point" : "points"}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-1 text-sm">
-                  {q.choices.map((c) => (
-                    <li key={c.id} className={c.isCorrect ? "font-medium text-emerald-700" : "text-muted-foreground"}>
-                      {String.fromCharCode(64 + c.position)}. {c.choiceText || <em>(empty)</em>}
-                      {c.isCorrect && (
-                        <span className="ml-2 inline-flex items-center gap-1 align-middle text-xs">
-                          <CircleCheck aria-hidden="true" className="size-3.5" />
-                          correct answer
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          ))
+      <QuestionReview questions={activity.questions}>
+        {activity.status === "DRAFT" && !activity.archivedAt && !scheduledSession && (
+          <Link href={`/activities/${activity.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Edit questions
+          </Link>
         )}
-      </section>
+      </QuestionReview>
     </div>
   );
 }

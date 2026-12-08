@@ -343,17 +343,15 @@ async function finalizeExpiredAttempt(
     const key = { participantId_attemptNumber: { participantId, attemptNumber } };
     if (await tx.submission.findUnique({ where: key, select: { id: true } })) return true;
 
-    const activity = await tx.activity.findUniqueOrThrow({
+    const activity = await tx.activity.findUnique({
       where: { id: activityId },
-      select: { status: true, archivedAt: true, closedAt: true, durationMinutes: true, scheduledClosesAt: true },
+      select: { status: true, closedAt: true, durationMinutes: true, scheduledClosesAt: true },
     });
-    const closedOnSchedule = activity.closedAt !== null &&
-      activity.closedAt.getTime() === activity.scheduledClosesAt?.getTime();
-    if (activity.archivedAt || (activity.status !== "OPEN" && !closedOnSchedule)) return false;
+    if (!activity || activity.status === "DRAFT") return false;
 
     const start = await tx.attemptStart.findUnique({ where: key });
-    if (!start) return false;
-    const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.scheduledClosesAt);
+    if (!start || (activity.closedAt && start.startedAt > activity.closedAt)) return false;
+    const deadline = attemptDeadline(start.startedAt, activity.durationMinutes, activity.closedAt ?? activity.scheduledClosesAt);
     if (!deadline || now < deadline) return false;
 
     const scored = scoreAnswers(await scoringQuestions(tx, activityId), readDraft(start.draftAnswers));
@@ -362,12 +360,12 @@ async function finalizeExpiredAttempt(
   });
 }
 
-/** Catches up expired attempts when results are opened while student devices are offline. */
+/** Finalizes started attempts after their answering limit or session close. */
 export async function finalizeActivityTimeouts(
-  activity: { id: number; durationMinutes: number | null; scheduledClosesAt: Date | null },
+  activity: { id: number; durationMinutes: number | null; scheduledClosesAt: Date | null; closedAt?: Date | null },
   now: Date,
 ): Promise<void> {
-  const scheduledEnd = activity.scheduledClosesAt;
+  const scheduledEnd = activity.closedAt ?? activity.scheduledClosesAt;
   const latestExpiredStart = scheduledEnd && now >= scheduledEnd
     ? scheduledEnd
     : activity.durationMinutes !== null
@@ -443,6 +441,7 @@ export async function getStudentActivity(activityId: number, token: string | und
         instructions: true,
         status: true,
         scheduledClosesAt: true,
+        closedAt: true,
         durationMinutes: true,
         maxAttempts: true,
         questions: {
@@ -512,7 +511,7 @@ export async function getStudentActivity(activityId: number, token: string | und
   const start = plan.available ? await prisma.attemptStart.findUnique({
     where: { participantId_attemptNumber: { participantId: participant.id, attemptNumber: plan.attemptNumber } },
   }) : null;
-  const deadline = start && attemptDeadline(start.startedAt, row.durationMinutes, row.scheduledClosesAt);
+  const deadline = start && attemptDeadline(start.startedAt, row.durationMinutes, row.closedAt ?? row.scheduledClosesAt);
 
   if (plan.available && deadline && now >= deadline) {
     if (await finalizeExpiredAttempt(activityId, participant.id, plan.attemptNumber, now)) {

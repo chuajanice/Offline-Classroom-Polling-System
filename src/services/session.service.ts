@@ -10,6 +10,8 @@ import { publishProblems } from "@/lib/activity-rules";
 import { generateSessionCode } from "@/lib/session-code";
 import type { ActivityDetailDto } from "@/lib/dto-types";
 import { getActivity } from "./activity.service";
+import { lockActivity } from "./lifecycle";
+import { finalizeActivityTimeouts } from "./student.service";
 
 const notFound = () => new AppError(404, "NOT_FOUND", "We could not find that activity.");
 const MAX_CODE_ATTEMPTS = 5;
@@ -102,6 +104,19 @@ export async function openActivity(
   throw new AppError(500, "INTERNAL_ERROR", "Could not create a session code. Please try again.");
 }
 
+/** A scheduled deadline remains the closing time even if the instructor clicks later. */
+function closingTime(scheduledClosesAt: Date | null, now: Date) {
+  return scheduledClosesAt && scheduledClosesAt <= now ? scheduledClosesAt : wholeSecond(now);
+}
+
+async function saveClosedSessionAttempts(id: number, now: Date) {
+  const session = await prisma.activity.findFirst({
+    where: { id, status: "CLOSED" },
+    select: { id: true, closedAt: true, durationMinutes: true, scheduledClosesAt: true },
+  });
+  if (session) await finalizeActivityTimeouts(session, now);
+}
+
 /** Closes an open activity. Closing an already closed activity is a harmless no-op. */
 export async function closeActivity(
   instructorId: number,
@@ -110,17 +125,17 @@ export async function closeActivity(
 ): Promise<ActivityDetailDto> {
   const row = await prisma.activity.findFirst({
     where: { id, classroom: { instructorId } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, scheduledClosesAt: true },
   });
   if (!row) throw notFound();
-  if (row.status === "CLOSED") return getActivity(instructorId, id);
-  if (row.status !== "OPEN") {
+  if (row.status === "DRAFT") {
     throw new AppError(409, "NOT_OPEN", "Only an open activity can be closed.");
   }
   await prisma.activity.updateMany({
     where: { id, status: "OPEN" },
-    data: { status: "CLOSED", closedAt: wholeSecond(now) },
+    data: { status: "CLOSED", closedAt: closingTime(row.scheduledClosesAt, now) },
   });
+  await saveClosedSessionAttempts(id, now);
   return getActivity(instructorId, id);
 }
 
@@ -135,9 +150,10 @@ export async function archiveActivity(
   now: Date = new Date(),
 ): Promise<ActivityDetailDto> {
   await prisma.$transaction(async (tx) => {
+    await lockActivity(tx, id);
     const row = await tx.activity.findFirst({
       where: { id, classroom: { instructorId } },
-      select: { id: true, status: true, archivedAt: true },
+      select: { id: true, status: true, archivedAt: true, scheduledClosesAt: true },
     });
     if (!row) throw notFound();
     if (row.archivedAt) return; // already archived
@@ -145,7 +161,7 @@ export async function archiveActivity(
     if (row.status === "OPEN") {
       await tx.activity.updateMany({
         where: { id, status: "OPEN" },
-        data: { status: "CLOSED", closedAt: wholeSecond(now) },
+        data: { status: "CLOSED", closedAt: closingTime(row.scheduledClosesAt, now) },
       });
     }
     await tx.activity.updateMany({
@@ -153,6 +169,7 @@ export async function archiveActivity(
       data: { archivedAt: wholeSecond(now) },
     });
   });
+  await saveClosedSessionAttempts(id, now);
   return getActivity(instructorId, id);
 }
 

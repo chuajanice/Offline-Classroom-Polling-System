@@ -2,6 +2,8 @@
 // every participant's attempts kept separately, the current result, and the PDF report.
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { QuestionReview } from "@/components/activities/question-review";
+import { SessionRecordActions } from "@/components/activities/session-record-actions";
 import { Badge } from "@/components/ui/badge";
 import { PdfButton } from "@/components/ui/pdf-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +12,9 @@ import { AutoRefresh } from "@/components/results/auto-refresh";
 import { toPositiveId } from "@/lib/builder-validation";
 import { formatDateTime } from "@/lib/format";
 import { orNotFound } from "@/lib/page-helpers";
+import { SCHOOL_TIME_ZONE } from "@/lib/schedule-dates";
 import { requireInstructor } from "@/lib/session";
+import { getActivity } from "@/services/activity.service";
 import { getActivityResults } from "@/services/results.service";
 
 export const metadata = { title: "Results" };
@@ -22,6 +26,8 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
   const id = toPositiveId((await params).id);
   if (id === null) notFound();
   const data = await orNotFound(getActivityResults(instructor.id, id));
+  const closed = data.activity.status === "CLOSED";
+  const record = closed ? await orNotFound(getActivity(instructor.id, id)) : null;
   const live = data.activity.status === "OPEN" && !data.activity.archived;
   const totalSubmissions = data.participants.reduce((n, p) => n + p.attempts.length, 0);
   const stateLabel = data.activity.archived ? "Archived" : STATE_LABEL[data.activity.status as keyof typeof STATE_LABEL] ?? data.activity.status;
@@ -31,13 +37,14 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
       {live && <AutoRefresh intervalSeconds={10} />}
 
       <div className="space-y-3">
-        <Link href={`/activities/${data.activity.id}`} className="text-sm text-muted-foreground hover:underline">
-          ← Back to activity
+        <Link href={closed ? (data.activity.archived ? "/history?archived=1" : "/history") : `/activities/${id}`}
+          className="text-sm text-muted-foreground hover:underline">
+          {closed ? "← Session history" : "← Back to activity"}
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold">Results: {data.activity.title}</h1>
+              <h1 className="text-2xl font-semibold">{data.activity.title}</h1>
               <Badge variant={live ? "published" : "draft"}>{stateLabel}</Badge>
             </div>
             <p className="text-sm text-muted-foreground">
@@ -46,13 +53,21 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
               {" · "}Instructor {data.instructor.fullName}
             </p>
           </div>
-          <PdfButton
-            href={`/api/activities/${data.activity.id}/report`}
-            label="Download PDF report"
-            busyLabel="Generating PDF…"
-            mode="download"
-            variant="cta"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <PdfButton
+              href={`/api/activities/${data.activity.id}/report`}
+              label="Download PDF report"
+              busyLabel="Generating PDF…"
+              mode="download"
+              variant="cta"
+            />
+            {record && (
+              <>
+                <PdfButton href={`/api/activities/${id}/question-paper`} label="Question paper PDF" busyLabel="Generating PDF…" mode="preview" />
+                <SessionRecordActions activityId={id} archived={data.activity.archived} afterDelete="/history?archived=1" />
+              </>
+            )}
+          </div>
         </div>
         {live && <p className="text-xs text-muted-foreground">Refreshes every 10 seconds.</p>}
       </div>
@@ -64,13 +79,28 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
         <CardContent className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <Detail label="Classroom" value={data.classroom.name} />
           <Detail label="Attempts allowed" value={String(data.activity.maxAttempts)} />
-          <Detail label="Opened" value={data.activity.openedAt ? formatDateTime(data.activity.openedAt) : "Not opened"} />
-          <Detail label="Closed" value={data.activity.closedAt ? formatDateTime(data.activity.closedAt) : "Not closed"} />
-          <Detail label="Scheduled to open" value={formatDateTime(data.activity.scheduledOpensAt)} />
-          <Detail label="Scheduled to close" value={formatDateTime(data.activity.scheduledClosesAt)} />
+          <Detail label="Opened" value={data.activity.openedAt ? formatDateTime(data.activity.openedAt, SCHOOL_TIME_ZONE) : "Not opened"} />
+          <Detail label="Closed" value={data.activity.closedAt ? formatDateTime(data.activity.closedAt, SCHOOL_TIME_ZONE) : "Not closed"} />
+          <Detail label="Scheduled to open" value={formatDateTime(data.activity.scheduledOpensAt, SCHOOL_TIME_ZONE)} />
+          <Detail label="Scheduled to close" value={formatDateTime(data.activity.scheduledClosesAt, SCHOOL_TIME_ZONE)} />
           <Detail label="Questions" value={`${data.activity.questionCount} (maximum score ${data.activity.maxScore})`} />
+          {record && (
+            <>
+              <Detail label="Session code" value={record.sessionCode ?? "—"} />
+              <Detail label="Student limit" value={record.studentCapacity === null ? "No limit" : String(record.studentCapacity)} />
+              <Detail label="Answering time" value={record.durationMinutes === null ? "No separate limit" : `${record.durationMinutes} min per attempt`} />
+              {record.archivedAt && <Detail label="Archived" value={formatDateTime(record.archivedAt, SCHOOL_TIME_ZONE)} />}
+            </>
+          )}
         </CardContent>
       </Card>
+
+      {record?.instructions && (
+        <Card size="sm">
+          <CardHeader><CardTitle>Instructions</CardTitle></CardHeader>
+          <CardContent className="whitespace-pre-wrap text-sm">{record.instructions}</CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card size="sm">
@@ -103,7 +133,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ParticipantTable activityId={data.activity.id} participants={data.participants} />
+          <ParticipantTable activityId={data.activity.id} participants={data.participants} showAnswerRecords={closed} />
         </CardContent>
       </Card>
 
@@ -129,6 +159,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
           )}
         </CardContent>
       </Card>
+      {record && <QuestionReview questions={record.questions} />}
     </div>
   );
 }

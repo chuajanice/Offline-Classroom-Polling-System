@@ -147,6 +147,12 @@ The student limit counts distinct students admitted to that session. A student w
 
 Each calendar placement keeps the settings it had when scheduled. To change the timer for an existing upcoming placement, edit and republish the activity, then cancel and recreate that placement. Close a running session from its activity page.
 
+## Review session history
+
+Open **History** to find sessions that ended automatically or were closed by an instructor. Each calendar placement keeps its own record. **View record** shows its times, settings, participants and scores, submitted answers, questions, and PDFs. Closing a session saves the latest answers on file for each started attempt.
+
+Use **Archive** to move an entry to **Archived sessions**. **Restore** returns it to **Closed sessions**. **Permanently delete** removes that archived session and its records after confirmation.
+
 ## 5. Useful commands and troubleshooting
 
 | Command | Purpose |

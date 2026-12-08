@@ -2,13 +2,15 @@
 
 // Participant rows: name, submission status, attempt 1 and attempt 2 kept side by side,
 // the current result, and the instructor's actions (authorise retake, release access).
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime } from "@/lib/format";
+import { SCHOOL_TIME_ZONE } from "@/lib/schedule-dates";
 import { requestJson } from "@/lib/request-json";
 import { SUBMISSION_STATUS_LABEL } from "@/lib/results-rules";
 import type { ParticipantResultDto } from "@/services/results.service";
@@ -17,10 +19,13 @@ import type { AttemptResult } from "@/lib/results-rules";
 export function ParticipantTable({
   activityId,
   participants,
+  showAnswerRecords = false,
 }: {
   activityId: number;
   participants: ParticipantResultDto[];
+  showAnswerRecords?: boolean;
 }) {
+  const timeZone = showAnswerRecords ? SCHOOL_TIME_ZONE : undefined;
   const router = useRouter();
   const { toast } = useToast();
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -40,7 +45,7 @@ export function ParticipantTable({
   }
 
   if (participants.length === 0) {
-    return <p className="text-sm text-muted-foreground">No students have joined yet. Share the session code.</p>;
+    return <p className="text-sm text-muted-foreground">{showAnswerRecords ? "No students joined this session." : "No students have joined yet. Share the session code."}</p>;
   }
 
   return (
@@ -70,11 +75,11 @@ export function ParticipantTable({
                   <td className="py-3 pr-3 font-medium">
                     {p.displayName}
                     {p.accessReleasedAt && <Badge variant="outline" className="ml-2">Access released</Badge>}
-                    <div className="text-xs font-normal text-muted-foreground">Joined {formatDateTime(p.joinedAt)}</div>
+                    <div className="text-xs font-normal text-muted-foreground">Joined {formatDateTime(p.joinedAt, timeZone)}</div>
                   </td>
                   <td className="py-3 pr-3">{SUBMISSION_STATUS_LABEL[p.submissionStatus]}</td>
-                  <td className="py-3 pr-3"><AttemptCell attempt={first} /></td>
-                  <td className="py-3 pr-3"><AttemptCell attempt={second} /></td>
+                  <td className="py-3 pr-3"><AttemptCell attempt={first} timeZone={timeZone} /></td>
+                  <td className="py-3 pr-3"><AttemptCell attempt={second} timeZone={timeZone} /></td>
                   <td className="py-3 pr-3">
                     {p.currentResult ? (
                       <div className="tabular-nums">
@@ -87,6 +92,12 @@ export function ParticipantTable({
                   </td>
                   <td className="py-3">
                     <div className="flex flex-wrap gap-2">
+                      {showAnswerRecords && p.attempts.length > 0 && (
+                        <Link href={`/activities/${activityId}/results/${p.participantId}`}
+                          className={buttonVariants({ variant: "outline", size: "sm" })}>
+                          View answers
+                        </Link>
+                      )}
                       {p.canAuthorizeRetake && (
                         <Button
                           size="sm"
@@ -128,14 +139,14 @@ export function ParticipantTable({
   );
 }
 
-function AttemptCell({ attempt }: { attempt: AttemptResult | undefined }) {
+function AttemptCell({ attempt, timeZone }: { attempt: AttemptResult | undefined; timeZone?: string }) {
   if (!attempt) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="tabular-nums">
       <div>
         {attempt.score} / {attempt.maxScore} <span className="text-muted-foreground">({attempt.percentage}%)</span>
       </div>
-      <div className="text-xs text-muted-foreground">{formatDateTime(attempt.submittedAt)}</div>
+      <div className="text-xs text-muted-foreground">{formatDateTime(attempt.submittedAt, timeZone)}</div>
     </div>
   );
 }

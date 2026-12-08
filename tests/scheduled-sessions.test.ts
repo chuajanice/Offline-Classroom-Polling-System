@@ -3,11 +3,15 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { prisma } from "../src/lib/prisma";
 import { schoolDateKey, schoolSessionWindow } from "../src/lib/schedule-dates";
-import { createActivity, publishActivity } from "../src/services/activity.service";
+import { createActivity, permanentlyDeleteActivity, publishActivity } from "../src/services/activity.service";
 import { createClassroom } from "../src/services/classroom.service";
 import { cancelScheduledSession, getSchedule, scheduleSession, syncScheduledSessions } from "../src/services/schedule.service";
+import { getSessionParticipant, listSessionHistory } from "../src/services/history.service";
+import { generateQuestionPaper } from "../src/services/question-paper.service";
+import { generateActivityReport } from "../src/services/report.service";
+import { getActivityResults } from "../src/services/results.service";
 import { closeIfDeadlinePassed } from "../src/services/lifecycle";
-import { openActivity } from "../src/services/session.service";
+import { archiveActivity, closeActivity, openActivity, restoreActivity } from "../src/services/session.service";
 import { getStudentActivity, joinActivity, saveAttemptDraft, startAttempt, submitAnswers } from "../src/services/student.service";
 import { removeFixtures } from "./helpers/fixtures";
 
@@ -173,4 +177,76 @@ it("auto-submits timed calendar attempts at the earlier of the student's timer a
 
   await syncScheduledSessions(END, instructorId);
   assert.equal(await prisma.submission.count({ where: { participant: { activityId: id } } }), 2);
+});
+
+it("keeps separate closed-session records, answers and PDFs through archive and restore", async () => {
+  const template = await makeTemplate("Session history test", 2, 60);
+  await publishActivity(instructorId, template.id, BEFORE);
+  const manual = await scheduleSession(instructorId, template.id, "2030-05-02", BEFORE);
+  const automatic = await scheduleSession(instructorId, template.id, "2030-05-03", BEFORE);
+  assert.deepEqual(await listSessionHistory(instructorId, { archived: false, activityId: template.id }, BEFORE), []);
+
+  async function saveAnswers(id: number, now: Date, correct: boolean) {
+    await syncScheduledSessions(now, instructorId);
+    const session = await prisma.activity.findUniqueOrThrow({ where: { id } });
+    const student = await joinActivity({
+      sessionCode: session.sessionCode!, studentId: "HISTORY-01", fullName: "History Student",
+    }, now);
+    const choice = await prisma.choice.findFirstOrThrow({
+      where: { question: { activityId: id }, isCorrect: correct },
+    });
+    await startAttempt(id, student.token, now);
+    await saveAttemptDraft(id, student.token, {
+      attemptNumber: 1, answers: [{ questionId: choice.questionId, choiceId: choice.id }],
+    }, now);
+    return student;
+  }
+
+  const firstStudent = await saveAnswers(manual.id, START, true);
+  const manualEnd = new Date(START.getTime() + 60_000);
+  const closed = await closeActivity(instructorId, manual.id, manualEnd);
+  assert.equal(closed.closedAt, manualEnd.toISOString());
+  assert.equal((await getStudentActivity(manual.id, firstStudent.token, manualEnd)).results[0]?.score, 1);
+  const manualRecord = await getSessionParticipant(instructorId, manual.id, firstStudent.participantId);
+  assert.equal(manualRecord.submissions.length, 1);
+  assert.equal(manualRecord.submissions[0].answers[0].choice.choiceText, "Two");
+  assert.equal(manualRecord.submissions[0].submittedAt.toISOString(), manualEnd.toISOString());
+
+  const nextEnd = new Date(END.getTime() + 86_400_000);
+  const late = new Date(nextEnd.getTime() - 120_000);
+  const secondStudent = await saveAnswers(automatic.id, late, false);
+  const history = await listSessionHistory(instructorId, { archived: false, activityId: template.id }, nextEnd);
+  assert.deepEqual(history.map((session) => session.id), [automatic.id, manual.id]);
+  assert.deepEqual(history.map((session) => session.closedAt?.toISOString()), [nextEnd.toISOString(), manualEnd.toISOString()]);
+  assert.notEqual(history[0].sessionCode, history[1].sessionCode);
+  assert.notEqual(firstStudent.participantId, secondStudent.participantId);
+  await assert.rejects(getSessionParticipant(instructorId, automatic.id, firstStudent.participantId), { status: 404 });
+  await assert.rejects(getSessionParticipant(otherInstructorId, manual.id, firstStudent.participantId), { status: 404 });
+  assert.deepEqual(await listSessionHistory(otherInstructorId, { archived: false, activityId: template.id }, nextEnd), []);
+  assert.equal((await getActivityResults(instructorId, automatic.id, nextEnd)).participants[0].currentResult?.score, 0);
+
+  await assert.rejects(permanentlyDeleteActivity(instructorId, manual.id), { code: "ACTIVITY_NOT_ARCHIVED" });
+  await archiveActivity(instructorId, manual.id, nextEnd);
+  const archived = await listSessionHistory(instructorId, { archived: true, activityId: template.id }, nextEnd);
+  assert.deepEqual(archived.map((session) => session.id), [manual.id]);
+  assert.equal((await getActivityResults(instructorId, manual.id, nextEnd)).participants[0].currentResult?.score, 1);
+  const [resultsPdf, questionsPdf] = await Promise.all([
+    generateActivityReport(instructorId, manual.id, nextEnd),
+    generateQuestionPaper(instructorId, manual.id, nextEnd),
+  ]);
+  assert.equal(resultsPdf.submissionCount, 1);
+  for (const pdf of [resultsPdf, questionsPdf]) assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString(), "%PDF");
+
+  const restored = await restoreActivity(instructorId, manual.id);
+  assert.equal(restored.status, "CLOSED");
+  assert.equal(restored.closedAt, manualEnd.toISOString());
+  await archiveActivity(instructorId, manual.id, nextEnd);
+  await assert.rejects(permanentlyDeleteActivity(otherInstructorId, manual.id), { status: 404 });
+  await permanentlyDeleteActivity(instructorId, manual.id);
+  assert.deepEqual(await listSessionHistory(instructorId, { archived: true, activityId: template.id }, nextEnd), []);
+  const remaining = await listSessionHistory(instructorId, { archived: false, activityId: template.id }, nextEnd);
+  assert.deepEqual(remaining.map((session) => session.id), [automatic.id]);
+  assert.equal(await prisma.participant.count({ where: { activityId: automatic.id } }), 1);
+  assert.equal((await getSessionParticipant(instructorId, automatic.id, secondStudent.participantId))
+    .submissions[0].answers[0].choice.choiceText, "Three");
 });

@@ -5,6 +5,7 @@
 // Scores are read from the stored submission rows. Each row carries the maximum it
 // was marked against, so historical percentages are never recalculated.
 import { prisma } from "@/lib/prisma";
+import { closeIfDeadlinePassed } from "./lifecycle";
 import { finalizeActivityTimeouts } from "./student.service";
 import { AppError } from "@/lib/errors";
 import { generateSessionToken, hashSessionToken } from "@/lib/security";
@@ -91,9 +92,12 @@ export async function getActivityResults(
   activityId: number,
   now: Date = new Date(),
 ): Promise<ActivityResultsDto> {
-  const activity = await ownedActivity(instructorId, activityId);
-  if (!activity.archivedAt && (activity.status === "OPEN" ||
-    (activity.closedAt !== null && activity.closedAt.getTime() === activity.scheduledClosesAt?.getTime()))) {
+  let activity = await ownedActivity(instructorId, activityId);
+  if (activity.status === "OPEN" && activity.scheduledClosesAt && activity.scheduledClosesAt <= now) {
+    await closeIfDeadlinePassed(activityId, now);
+    activity = await ownedActivity(instructorId, activityId);
+  }
+  if (activity.status !== "DRAFT") {
     await finalizeActivityTimeouts(activity, now);
   }
 

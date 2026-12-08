@@ -85,15 +85,12 @@ export async function syncScheduledSessions(now = new Date(), instructorId?: num
     prisma.activity.findMany({
       where: {
         ...owned,
-        archivedAt: null,
-        templateActivityId: { not: null },
-        scheduledClosesAt: { lte: now },
         OR: [
-          { status: "OPEN" },
+          { status: "OPEN", scheduledClosesAt: { lte: now } },
           {
             status: "CLOSED",
-            closedAt: { equals: prisma.activity.fields.scheduledClosesAt },
-            // A student request can close the session before this worker finalizes the other attempts.
+            closedAt: { lte: now },
+            // Recover attempts when another request closed the session before they were saved.
             participants: {
               some: {
                 OR: [1, 2].map((attemptNumber) => ({
@@ -105,7 +102,7 @@ export async function syncScheduledSessions(now = new Date(), instructorId?: num
           },
         ],
       },
-      select: { id: true, durationMinutes: true, scheduledClosesAt: true },
+      select: { id: true, closedAt: true, durationMinutes: true, scheduledClosesAt: true },
     }),
   ]);
   for (const session of due) await openScheduledSession(session.id, now);

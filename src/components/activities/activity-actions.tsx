@@ -50,7 +50,7 @@ export function ActivityActions({
     }
     toast({ title: success });
     if (action === "delete" || action === "purge") {
-      router.replace("/activities");
+      router.replace(status === "CLOSED" ? "/history?archived=1" : "/activities");
     }
     router.refresh();
   }
@@ -61,6 +61,11 @@ export function ActivityActions({
   if (isArchived) {
     return (
       <div className="flex flex-wrap items-center gap-2">
+        {status === "CLOSED" && (
+          <Link href={`/activities/${activityId}/results`} className={buttonVariants({ variant: "outline" })}>
+            View session record
+          </Link>
+        )}
         <Button className={CTA_CLASSES} disabled={isBusy} onClick={() => run("restore", "POST", `${base}/restore`, "Activity restored")}>
           {busy === "restore" ? "Restoring…" : "Restore activity"}
         </Button>
@@ -72,10 +77,10 @@ export function ActivityActions({
           open={confirm === "purge"}
           onOpenChange={(o) => !o && setConfirm(null)}
           title="Permanently delete this activity?"
-          description="This action will permanently remove the activity, all associated participants, submissions, answers, scores, and related records. This action cannot be undone."
+          description="This permanently removes this record and its participants, submissions, answers, and scores."
           confirmLabel="Permanently Delete"
           pending={busy === "purge"}
-        pendingLabel="Deleting…"
+          pendingLabel="Deleting…"
           onConfirm={() => run("purge", "DELETE", `${base}/permanent`, "Activity permanently deleted")}
         />
       </div>
@@ -175,7 +180,7 @@ export function ActivityActions({
         open={confirm === "close"}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Close this session?"
-        description="Students can no longer join or submit answers. Results are kept."
+        description="Students can no longer join. Saved answers from started attempts are submitted and kept in session history."
         confirmLabel="Close session"
         pending={busy === "close"}
         pendingLabel="Closing…"

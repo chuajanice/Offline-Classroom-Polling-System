@@ -1,8 +1,8 @@
 // Display helpers for server-rendered pages.
 
-export function formatDateTime(iso: string | null): string {
+export function formatDateTime(iso: string | null, timeZone?: string): string {
   if (!iso) return "Not set";
-  return new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short" }).format(
+  return new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone }).format(
     new Date(iso),
   );
 }

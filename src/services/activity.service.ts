@@ -445,23 +445,24 @@ export async function getDashboardStats(instructorId: number) {
  * inside one transaction: either the whole activity goes or nothing does.
  */
 export async function permanentlyDeleteActivity(instructorId: number, id: number): Promise<void> {
-  const existing = await prisma.activity.findFirst({
-    where: { id, classroom: { instructorId } },
-    select: { id: true, archivedAt: true, _count: { select: { scheduledSessions: true } } },
-  });
-  if (!existing) throw notFoundActivity();
-  if (existing._count.scheduledSessions > 0) {
-    throw new AppError(409, "SCHEDULED_SESSION", "This activity has scheduled session records.");
-  }
-  if (existing.archivedAt === null) {
-    throw new AppError(
-      409,
-      "ACTIVITY_NOT_ARCHIVED",
-      "Only archived activities can be permanently deleted. Archive it first.",
-    );
-  }
-
   await prisma.$transaction(async (tx) => {
+    await lockActivity(tx, id);
+    const existing = await tx.activity.findFirst({
+      where: { id, classroom: { instructorId } },
+      select: { id: true, archivedAt: true, _count: { select: { scheduledSessions: true } } },
+    });
+    if (!existing) throw notFoundActivity();
+    if (existing._count.scheduledSessions > 0) {
+      throw new AppError(409, "SCHEDULED_SESSION", "This activity has scheduled session records.");
+    }
+    if (existing.archivedAt === null) {
+      throw new AppError(
+        409,
+        "ACTIVITY_NOT_ARCHIVED",
+        "Only archived activities can be permanently deleted. Archive it first.",
+      );
+    }
+
     await tx.submissionAnswer.deleteMany({ where: { submission: { participant: { activityId: id } } } });
     await tx.submission.deleteMany({ where: { participant: { activityId: id } } });
     await tx.retakeAuthorization.deleteMany({ where: { participant: { activityId: id } } });
