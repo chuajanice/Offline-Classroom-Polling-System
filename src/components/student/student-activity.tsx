@@ -233,7 +233,7 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
             </span>
             {remainingSeconds !== null ? (
               <span className="font-medium tabular-nums" aria-live="off">
-                Time left: {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, "0")}
+                {view.activity.durationMinutes ? "Time left" : "Session closes in"}: {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, "0")}
               </span>
             ) : view.activity.closesAt ? (
               <span className="text-muted-foreground">Closes {formatDateTime(view.activity.closesAt)}</span>
@@ -319,7 +319,11 @@ export function StudentActivity({ view }: { view: StudentActivityDto }) {
           </CardHeader>
           <CardContent className="space-y-4">
             <ol className="list-decimal space-y-2 pl-5 text-sm">
-              <li>The timer starts automatically when you press Start activity.</li>
+              {view.activity.durationMinutes !== null ? (
+                <li>Your answering timer starts when you press Start activity.</li>
+              ) : view.activity.closesAt && (
+                <li>You can answer until the session closes.</li>
+              )}
               <li>Stay on this page while you answer.</li>
               <li>Leaving the page or switching tabs may trigger an exit warning.</li>
               <li>The first attempt to go back or Home shows a warning. Leaving again submits your current answers.</li>

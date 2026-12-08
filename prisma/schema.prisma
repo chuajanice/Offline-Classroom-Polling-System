@@ -116,12 +116,22 @@ model Activity {
   /// Phase 4: NULL = active. Archived activities keep all history and accept no new sessions.
   archivedAt        DateTime? @map("archived_at") @db.DateTime(0)
 
+  studentCapacity    Int? @map("student_capacity")
+  sessionStartMinute Int? @map("session_start_minute")
+  sessionEndMinute   Int? @map("session_end_minute")
+  templateActivityId Int? @map("template_activity_id")
+
+  templateActivity Activity?  @relation("ScheduledActivity", fields: [templateActivityId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  scheduledSessions Activity[] @relation("ScheduledActivity")
   classroom    Classroom     @relation(fields: [classroomId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   questions    Question[]
   participants Participant[]
 
   // Serves "activities of a classroom, filtered by status" and the FK.
   @@index([classroomId, status])
+  @@unique([templateActivityId, scheduledOpensAt])
+  @@index([status, scheduledOpensAt])
+  @@index([status, scheduledClosesAt])
   @@map("activities")
 }
 

@@ -45,6 +45,9 @@ export async function openActivity(
 ): Promise<ActivityDetailDto> {
   const row = await findOwnedWithContent(instructorId, id);
 
+  if (row.templateActivityId !== null || row.sessionStartMinute !== null) {
+    throw new AppError(409, "CALENDAR_SESSION", "Schedule this activity on the calendar. The session opens automatically.");
+  }
   if (row.archivedAt) {
     throw new AppError(409, "ACTIVITY_ARCHIVED", "Restore this activity before opening it.");
   }

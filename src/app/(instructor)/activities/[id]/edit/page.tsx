@@ -17,5 +17,6 @@ export default async function EditActivityPage({ params }: { params: Promise<{ i
     orNotFound(getActivity(instructor.id, id)),
     listClassrooms(instructor.id),
   ]);
+  if (activity.templateActivityId !== null) notFound();
   return <ActivityBuilder classrooms={classrooms} initial={activity} />;
 }

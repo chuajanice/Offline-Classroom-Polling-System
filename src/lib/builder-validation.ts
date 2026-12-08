@@ -83,6 +83,9 @@ export const activityInputSchema = z.object({
     .min(1, "Duration must be at least 1 minute.")
     .max(ACTIVITY_LIMITS.DURATION_MAX_MINUTES, "Duration is too long.")
     .nullish(),
+  studentCapacity: z.number().int().min(1).max(ACTIVITY_LIMITS.STUDENT_CAPACITY_MAX).nullish(),
+  sessionStartMinute: z.number().int().min(0).max(1439).nullish(),
+  sessionEndMinute: z.number().int().min(0).max(1439).nullish(),
   maxAttempts: z.union([z.literal(1), z.literal(2)], { error: "Attempts must be 1 or 2." }),
   questions: z
     .array(questionSchema)
@@ -90,6 +93,11 @@ export const activityInputSchema = z.object({
 });
 
 export type ActivityInput = z.output<typeof activityInputSchema>;
+
+export const scheduleSessionInputSchema = z.object({
+  activityId: z.number().int().positive().max(2_147_483_647),
+  date: z.iso.date({ error: "Choose a valid calendar date." }),
+});
 
 // ---- parsing helpers -------------------------------------------------------
 

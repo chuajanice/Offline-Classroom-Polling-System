@@ -110,6 +110,14 @@ Sign in as `admin@pollify.local` at `https://localhost:3001/admin/login` on the 
 
 **Before class**, test from a second device on the school Wi-Fi. Confirm that the join page opens without a certificate warning and that a test student can join by code and submit. Try one timed attempt and one repeated Back or Home attempt, then confirm the saved scores in the instructor's results. Check that the admin console remains reachable only from the host.
 
+## Schedule activities
+
+1. Create an activity and enter its opening time, closing time, and student limit. These are session hours in Manila time. For an overnight session, enter the next morning's closing time.
+2. Publish the activity and open **Schedule**. Drag its card onto a date, or select **Choose dates** and click or tap a day. Place the same card on another day to schedule another group.
+3. Share the join code shown in the calendar once the session opens. Each placement keeps its own student list and results. The host must be running for the session to open automatically.
+
+The limit counts distinct students admitted to that session. A student whose access is restored keeps their original place. The session closes for everyone at the scheduled closing time. Cancel an upcoming placement from the calendar or close a running session from its activity page.
+
 ## 5. Useful commands and troubleshooting
 
 | Command | Purpose |

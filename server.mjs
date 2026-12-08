@@ -16,6 +16,7 @@ const httpsOptions = {
   cert: readFileSync(join(certificatesDirectory, `${certificateName}-cert.pem`)),
 };
 
+process.env.POLLIFY_SESSION_SCHEDULER = "1";
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 

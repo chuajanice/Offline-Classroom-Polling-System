@@ -14,7 +14,7 @@ export function MobileNavigation() {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-3 gap-1 p-2">
+      <ul className="mx-auto grid max-w-md grid-cols-4 gap-1 p-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = isActivePath(pathname, item.href);

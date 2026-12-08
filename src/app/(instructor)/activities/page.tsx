@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/format";
+import { timeInputValue } from "@/lib/schedule-dates";
 import { requireInstructor } from "@/lib/session";
 import { CTA_CLASSES } from "@/lib/ui-classes";
 import { listActivities } from "@/services/activity.service";
@@ -94,8 +95,8 @@ export default async function ActivitiesPage({
                       {activity.isPublished ? "Published" : "Draft"}
                     </Badge>
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">{formatDateTime(activity.opensAt)}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{formatDateTime(activity.closesAt)}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{activity.sessionStartMinute === null ? formatDateTime(activity.opensAt) : timeInputValue(activity.sessionStartMinute)}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{activity.sessionEndMinute === null ? formatDateTime(activity.closesAt) : timeInputValue(activity.sessionEndMinute)}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{activity.questionCount}</td>
                   <td className="px-4 py-3 text-muted-foreground">{formatDateTime(activity.updatedAt)}</td>
                 </tr>

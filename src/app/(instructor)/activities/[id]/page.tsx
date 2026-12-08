@@ -4,6 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActivityActions } from "@/components/activities/activity-actions";
 import { toPositiveId } from "@/lib/builder-validation";
+import { formatSessionHours, schoolDateKey, schoolMinute, SCHOOL_TIME_ZONE } from "@/lib/schedule-dates";
 import { formatDateTime } from "@/lib/format";
 import { orNotFound } from "@/lib/page-helpers";
 import { requireInstructor } from "@/lib/session";
@@ -19,6 +20,19 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
   if (id === null) notFound();
   const activity = await orNotFound(getActivity(instructor.id, id));
 
+  const calendarTemplate = activity.templateActivityId === null && activity.sessionStartMinute !== null;
+  const scheduledSession = activity.templateActivityId !== null;
+  const hours = activity.sessionStartMinute !== null && activity.sessionEndMinute !== null
+    ? formatSessionHours(activity.sessionStartMinute, activity.sessionEndMinute)
+    : null;
+  const sessionDate = scheduledSession && activity.opensAt ? schoolDateKey(new Date(activity.opensAt)) : null;
+  const sessionTime = scheduledSession && activity.opensAt && activity.closesAt
+    ? formatSessionHours(schoolMinute(new Date(activity.opensAt)), schoolMinute(new Date(activity.closesAt)))
+    : null;
+  const scheduleLabel = calendarTemplate
+    ? hours
+    : sessionDate && sessionTime ? `${sessionDate}, ${sessionTime}` : null;
+
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -31,7 +45,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold">{activity.title}</h1>
               <Badge variant={activity.isPublished ? "published" : "draft"}>
-                {activity.isPublished ? "Published" : "Draft"}
+                {scheduledSession ? (activity.status === "DRAFT" ? "Scheduled session" : activity.status === "OPEN" ? "Open session" : "Closed session") : activity.isPublished ? "Published" : "Draft"}
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground">{activity.classroomName}</p>
@@ -43,9 +57,11 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
             isArchived={activity.archivedAt !== null}
             classroomArchived={activity.classroomArchived}
             participantCount={activity.participantCount}
+            calendarTemplate={calendarTemplate}
+            scheduledSession={scheduledSession}
           />
         </div>
-        {activity.status === "DRAFT" && activity.isPublished && (
+        {activity.status === "DRAFT" && activity.isPublished && !scheduledSession && (
           <p className="text-sm text-muted-foreground">
             Saving changes to a published activity returns it to draft, so you will need to publish it again.
           </p>
@@ -66,18 +82,28 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {scheduleLabel ? (
+          <Card size="sm">
+            <CardHeader><CardDescription>Availability · {SCHOOL_TIME_ZONE}</CardDescription></CardHeader>
+            <CardContent className="font-medium">{scheduleLabel}</CardContent>
+          </Card>
+        ) : (
+          <>
+            <Card size="sm">
+              <CardHeader><CardDescription>Opens</CardDescription></CardHeader>
+              <CardContent className="font-medium">{formatDateTime(activity.opensAt)}</CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader><CardDescription>Closes</CardDescription></CardHeader>
+              <CardContent className="font-medium">{formatDateTime(activity.closesAt)}</CardContent>
+            </Card>
+          </>
+        )}
         <Card size="sm">
-          <CardHeader><CardDescription>Opens</CardDescription></CardHeader>
-          <CardContent className="font-medium">{formatDateTime(activity.opensAt)}</CardContent>
-        </Card>
-        <Card size="sm">
-          <CardHeader><CardDescription>Closes</CardDescription></CardHeader>
-          <CardContent className="font-medium">{formatDateTime(activity.closesAt)}</CardContent>
-        </Card>
-        <Card size="sm">
-          <CardHeader><CardDescription>Duration</CardDescription></CardHeader>
+          <CardHeader><CardDescription>Students</CardDescription></CardHeader>
           <CardContent className="font-medium">
-            {activity.durationMinutes ? `${activity.durationMinutes} minutes` : "No limit"}
+            {scheduledSession && `${activity.participantCount} / `}
+            {activity.studentCapacity ?? "No limit"}
           </CardContent>
         </Card>
         <Card size="sm">
@@ -100,7 +126,7 @@ export default async function ActivityDetailPage({ params }: { params: Promise<{
           <h2 id="qs" className="text-lg font-semibold">
             Questions ({activity.questions.length})
           </h2>
-          {activity.status === "DRAFT" && !activity.archivedAt && (
+          {activity.status === "DRAFT" && !activity.archivedAt && !scheduledSession && (
             <Link href={`/activities/${activity.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
               Edit questions
             </Link>

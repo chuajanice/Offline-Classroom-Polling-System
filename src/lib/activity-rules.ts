@@ -12,6 +12,7 @@ export const ACTIVITY_LIMITS = {
   POINTS_MIN: 1,
   POINTS_MAX: 100,
   DURATION_MAX_MINUTES: 1440,
+  STUDENT_CAPACITY_MAX: 10000,
 } as const;
 
 /** Field key -> message. Nested keys use dots, e.g. "questions.0.choices.1.choiceText". */
@@ -66,6 +67,7 @@ export function publishProblems(args: {
   closesAt: Date | null;
   durationMinutes: number | null;
   questions: RuleQuestion[];
+  calendar?: { start: number | null; end: number | null; capacity: number | null };
   now: Date;
 }): FieldErrors {
   const errors: FieldErrors = {};
@@ -75,11 +77,17 @@ export function publishProblems(args: {
     errors.classroomId = "This classroom is archived. Move the activity to an active classroom.";
   }
 
-  if (!args.opensAt) errors.opensAt = "Choose when the activity opens.";
-  if (!args.closesAt) {
-    errors.closesAt = "Choose when the activity closes.";
-  } else if (args.closesAt.getTime() <= args.now.getTime()) {
-    errors.closesAt = "The closing time must be in the future.";
+  if (args.calendar) {
+    if (args.calendar.start === null) errors.sessionStartMinute = "Choose the opening time.";
+    if (args.calendar.end === null) errors.sessionEndMinute = "Choose the closing time.";
+    if (args.calendar.capacity === null) errors.studentCapacity = "Enter a student limit.";
+  } else {
+    if (!args.opensAt) errors.opensAt = "Choose when the activity opens.";
+    if (!args.closesAt) {
+      errors.closesAt = "Choose when the activity closes.";
+    } else if (args.closesAt.getTime() <= args.now.getTime()) {
+      errors.closesAt = "The closing time must be in the future.";
+    }
   }
 
   for (const [key, message] of Object.entries(

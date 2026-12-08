@@ -16,6 +16,7 @@ export async function removeFixtures(prefix: string): Promise<void> {
   await prisma.submission.deleteMany({ where: { participant: { activity: { classroom: { instructor } } } } });
   await prisma.retakeAuthorization.deleteMany({ where: { participant: { activity: { classroom: { instructor } } } } });
   await prisma.participant.deleteMany({ where: { activity: { classroom: { instructor } } } });
+  await prisma.activity.deleteMany({ where: { classroom: { instructor }, templateActivityId: { not: null } } });
   await prisma.activity.deleteMany({ where: { classroom: { instructor } } });
   await prisma.classroom.deleteMany({ where: { instructor } });
   await prisma.instructor.deleteMany({ where: { email: { startsWith: prefix } } });

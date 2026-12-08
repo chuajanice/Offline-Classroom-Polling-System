@@ -17,7 +17,7 @@ import { checkStudentId } from "@/lib/student-id";
 import { isWellFormedSessionCode, normalizeSessionCode } from "@/lib/session-code";
 import { submissionInputSchema, type AttemptDraftInput, type JoinInput, type SubmissionInput } from "@/lib/builder-validation";
 import { Prisma } from "@/generated/prisma/client";
-import { closeIfDeadlinePassed } from "./lifecycle";
+import { closeIfDeadlinePassed, lockActivity } from "./lifecycle";
 import { attemptDeadline, planAttempt, scoreAnswers } from "@/lib/attempt-rules";
 import { decideExit, type ExitEvent, type ExitOutcome } from "@/lib/exit-rules";
 
@@ -29,11 +29,6 @@ const UNAUTHENTICATED = () =>
 export type JoinResult = { activityId: number; participantId: number; token: string };
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
-
-/** Locks the activity row for the rest of the transaction (serialises joins and submissions). */
-export async function lockActivity(tx: Tx, activityId: number): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM activities WHERE id = ${activityId} FOR UPDATE`;
-}
 
 /** Student join: validates the name and code, creates the participant, and returns a fresh token. */
 export async function joinActivity(input: JoinInput, now: Date = new Date()): Promise<JoinResult> {
@@ -66,7 +61,7 @@ export async function joinActivity(input: JoinInput, now: Date = new Date()): Pr
       await lockActivity(tx, activity.id);
       const current = await tx.activity.findUniqueOrThrow({
         where: { id: activity.id },
-        select: { status: true, archivedAt: true, scheduledClosesAt: true },
+        select: { status: true, archivedAt: true, scheduledClosesAt: true, studentCapacity: true },
       });
       if (current.status !== "OPEN" || current.archivedAt) {
         throw new AppError(409, "ACTIVITY_CLOSED", CLOSED_MESSAGE);
@@ -110,6 +105,13 @@ export async function joinActivity(input: JoinInput, now: Date = new Date()): Pr
           },
         });
         return { activityId: activity.id, participantId: legacy.id, token };
+      }
+
+      if (current.studentCapacity !== null) {
+        const admitted = await tx.participant.count({ where: { activityId: activity.id } });
+        if (admitted >= current.studentCapacity) {
+          throw new AppError(409, "SESSION_FULL", "This session has reached its student limit.");
+        }
       }
 
       const participant = await tx.participant.create({

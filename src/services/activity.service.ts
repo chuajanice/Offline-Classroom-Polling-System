@@ -18,7 +18,7 @@ import {
   type FieldErrors,
 } from "@/lib/activity-rules";
 import type { ActivityInput } from "@/lib/builder-validation";
-import { closeIfDeadlinePassed } from "./lifecycle";
+import { closeIfDeadlinePassed, lockActivity, openScheduledSession } from "./lifecycle";
 import type {
   ActivityDetailDto,
   ActivityStatusDto,
@@ -41,6 +41,10 @@ type SummaryRow = {
   scheduledOpensAt: Date | null;
   scheduledClosesAt: Date | null;
   durationMinutes: number | null;
+  studentCapacity: number | null;
+  sessionStartMinute: number | null;
+  sessionEndMinute: number | null;
+  templateActivityId: number | null;
   maxAttempts: number;
   createdAt: Date;
   updatedAt: Date;
@@ -102,6 +106,10 @@ export function toSummary(row: SummaryRow): ActivitySummaryDto {
     opensAt: iso(row.scheduledOpensAt),
     closesAt: iso(row.scheduledClosesAt),
     durationMinutes: row.durationMinutes,
+    studentCapacity: row.studentCapacity,
+    sessionStartMinute: row.sessionStartMinute,
+    sessionEndMinute: row.sessionEndMinute,
+    templateActivityId: row.templateActivityId,
     maxAttempts: row.maxAttempts,
     questionCount: row._count.questions,
     createdAt: row.createdAt.toISOString(),
@@ -177,6 +185,11 @@ function assertScheduleValid(input: ActivityInput): void {
     toDate(input.closesAt),
     input.durationMinutes ?? null,
   );
+  const start = input.sessionStartMinute ?? null;
+  const end = input.sessionEndMinute ?? null;
+  if (start === null && end !== null) errors.sessionStartMinute = "Choose the opening time.";
+  if (start !== null && end === null) errors.sessionEndMinute = "Choose the closing time.";
+  if (start !== null && start === end) errors.sessionEndMinute = "Use a closing time different from the opening time.";
   if (Object.keys(errors).length > 0) {
     throw new AppError(400, "VALIDATION_ERROR", "Please correct the highlighted fields.", {
       fields: errors,
@@ -185,7 +198,7 @@ function assertScheduleValid(input: ActivityInput): void {
 }
 
 /** Nested create payload. Positions come from array order, never from the client. */
-function questionCreateData(questions: ActivityInput["questions"]) {
+export function questionCreateData(questions: ActivityInput["questions"]) {
   return questions.map((q, qi) => ({
     questionText: q.questionText,
     points: q.points,
@@ -211,6 +224,7 @@ export async function listActivities(
     where: {
       classroom: { instructorId },
       archivedAt: archived ? { not: null } : null,
+      ...(archived ? {} : { templateActivityId: null }),
       ...(classroomId !== undefined ? { classroomId } : {}),
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -220,7 +234,8 @@ export async function listActivities(
 }
 
 export async function getActivity(instructorId: number, id: number): Promise<ActivityDetailDto> {
-  await loadOwnedActivity(instructorId, id); // ownership check first
+  const row = await loadOwnedActivity(instructorId, id);
+  if (row.status === "DRAFT" && row.templateActivityId !== null) await openScheduledSession(id, new Date());
   await closeIfDeadlinePassed(id);
   return toDetail(await loadOwnedActivity(instructorId, id));
 }
@@ -240,6 +255,9 @@ export async function createActivity(
       scheduledOpensAt: toDate(input.opensAt),
       scheduledClosesAt: toDate(input.closesAt),
       durationMinutes: input.durationMinutes ?? null,
+      studentCapacity: input.studentCapacity ?? null,
+      sessionStartMinute: input.sessionStartMinute ?? null,
+      sessionEndMinute: input.sessionEndMinute ?? null,
       maxAttempts: input.maxAttempts,
       questions: { create: questionCreateData(input.questions) },
     },
@@ -262,12 +280,16 @@ export async function updateActivity(
   assertScheduleValid(input);
 
   const returnedToDraft = await prisma.$transaction(async (tx) => {
+    await lockActivity(tx, id);
     const existing = await tx.activity.findFirst({
       where: { id, classroom: { instructorId } },
       include: { _count: { select: { participants: true } } },
     });
     if (!existing) throw notFoundActivity();
     assertDraftEditable(existing.status, existing.archivedAt);
+    if (existing.templateActivityId !== null) {
+      throw new AppError(409, "SCHEDULED_SESSION", "Edit the source activity to change future calendar sessions.");
+    }
     if (existing._count.participants > 0) {
       throw new AppError(
         409,
@@ -291,6 +313,9 @@ export async function updateActivity(
         scheduledOpensAt: toDate(input.opensAt),
         scheduledClosesAt: toDate(input.closesAt),
         durationMinutes: input.durationMinutes ?? null,
+        studentCapacity: input.studentCapacity === undefined ? existing.studentCapacity : input.studentCapacity,
+        sessionStartMinute: input.sessionStartMinute === undefined ? existing.sessionStartMinute : input.sessionStartMinute,
+        sessionEndMinute: input.sessionEndMinute === undefined ? existing.sessionEndMinute : input.sessionEndMinute,
         maxAttempts: input.maxAttempts,
         publishedAt: null,
         questions: { create: questionCreateData(input.questions) },
@@ -306,9 +331,12 @@ export async function updateActivity(
 export async function deleteActivity(instructorId: number, id: number): Promise<void> {
   const existing = await prisma.activity.findFirst({
     where: { id, classroom: { instructorId } },
-    include: { _count: { select: { participants: true } } },
+    include: { _count: { select: { participants: true, scheduledSessions: true } } },
   });
   if (!existing) throw notFoundActivity();
+  if (existing.templateActivityId !== null || existing._count.scheduledSessions > 0) {
+    throw new AppError(409, "SCHEDULED_SESSION", "Manage this activity's scheduled sessions from the calendar.");
+  }
   if (existing.status !== "DRAFT") {
     throw new AppError(
       409,
@@ -350,6 +378,9 @@ export async function publishActivity(
     opensAt: row.scheduledOpensAt,
     closesAt: row.scheduledClosesAt,
     durationMinutes: row.durationMinutes,
+    calendar: row.sessionStartMinute !== null || (!row.scheduledOpensAt && !row.scheduledClosesAt && row.studentCapacity !== null)
+      ? { start: row.sessionStartMinute, end: row.sessionEndMinute, capacity: row.studentCapacity }
+      : undefined,
     questions: row.questions.map((q) => ({
       questionText: q.questionText,
       points: q.points,
@@ -374,6 +405,9 @@ export async function publishActivity(
 export async function unpublishActivity(instructorId: number, id: number): Promise<ActivityDetailDto> {
   const row = await loadOwnedActivity(instructorId, id);
   assertDraftEditable(row.status, row.archivedAt);
+  if (row.templateActivityId !== null) {
+    throw new AppError(409, "SCHEDULED_SESSION", "Cancel this session from the calendar.");
+  }
   await prisma.activity.update({ where: { id }, data: { publishedAt: null } });
   return getActivity(instructorId, id);
 }
@@ -381,12 +415,12 @@ export async function unpublishActivity(instructorId: number, id: number): Promi
 export async function getDashboardStats(instructorId: number) {
   const [classrooms, activities, published, recent] = await Promise.all([
     prisma.classroom.count({ where: { instructorId, archivedAt: null } }),
-    prisma.activity.count({ where: { classroom: { instructorId }, archivedAt: null } }),
+    prisma.activity.count({ where: { classroom: { instructorId }, archivedAt: null, templateActivityId: null } }),
     prisma.activity.count({
-      where: { classroom: { instructorId }, archivedAt: null, publishedAt: { not: null } },
+      where: { classroom: { instructorId }, archivedAt: null, templateActivityId: null, publishedAt: { not: null } },
     }),
     prisma.activity.findMany({
-      where: { classroom: { instructorId }, archivedAt: null },
+      where: { classroom: { instructorId }, archivedAt: null, templateActivityId: null },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: 5,
       include: summaryInclude,
@@ -413,9 +447,12 @@ export async function getDashboardStats(instructorId: number) {
 export async function permanentlyDeleteActivity(instructorId: number, id: number): Promise<void> {
   const existing = await prisma.activity.findFirst({
     where: { id, classroom: { instructorId } },
-    select: { id: true, archivedAt: true },
+    select: { id: true, archivedAt: true, _count: { select: { scheduledSessions: true } } },
   });
   if (!existing) throw notFoundActivity();
+  if (existing._count.scheduledSessions > 0) {
+    throw new AppError(409, "SCHEDULED_SESSION", "This activity has scheduled session records.");
+  }
   if (existing.archivedAt === null) {
     throw new AppError(
       409,

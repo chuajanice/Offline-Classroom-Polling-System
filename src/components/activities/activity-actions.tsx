@@ -22,6 +22,8 @@ export function ActivityActions({
   isArchived,
   classroomArchived,
   participantCount,
+  calendarTemplate,
+  scheduledSession,
 }: {
   activityId: number;
   status: "DRAFT" | "OPEN" | "CLOSED";
@@ -29,6 +31,8 @@ export function ActivityActions({
   isArchived: boolean;
   classroomArchived: boolean;
   participantCount: number;
+  calendarTemplate: boolean;
+  scheduledSession: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -80,7 +84,7 @@ export function ActivityActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {status === "DRAFT" && (
+      {status === "DRAFT" && !scheduledSession && (
         <>
           <Link href={`/activities/${activityId}/edit`} className={buttonVariants({ variant: "outline" })}>
             Edit
@@ -94,20 +98,26 @@ export function ActivityActions({
               {busy === "publish" ? "Publishing…" : "Publish"}
             </Button>
           )}
-          <Button
-            className={CTA_CLASSES}
-            disabled={isBusy || !isPublished || classroomArchived}
-            title={
-              classroomArchived
-                ? "Restore the classroom before opening its activities."
-                : !isPublished
-                  ? "Publish the activity before opening it."
-                  : undefined
-            }
-            onClick={() => setConfirm("open")}
-          >
-            Open session
-          </Button>
+          {calendarTemplate ? (isPublished && !classroomArchived && (
+            <Link href="/schedule" className={buttonVariants({ className: CTA_CLASSES })}>
+              Schedule an activity
+            </Link>
+          )) : (
+            <Button
+              className={CTA_CLASSES}
+              disabled={isBusy || !isPublished || classroomArchived}
+              title={
+                classroomArchived
+                  ? "Restore the classroom before opening its activities."
+                  : !isPublished
+                    ? "Publish the activity before opening it."
+                    : undefined
+              }
+              onClick={() => setConfirm("open")}
+            >
+              Open session
+            </Button>
+          )}
           <Button
             variant="ghost"
             className="text-destructive"
@@ -118,6 +128,10 @@ export function ActivityActions({
             Delete
           </Button>
         </>
+      )}
+
+      {scheduledSession && (
+        <Link href="/schedule" className={buttonVariants({ variant: "outline" })}>Schedule calendar</Link>
       )}
 
       {status === "OPEN" && (

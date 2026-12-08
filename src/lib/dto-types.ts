@@ -31,6 +31,10 @@ export type ActivitySummaryDto = {
   opensAt: string | null;
   closesAt: string | null;
   durationMinutes: number | null;
+  studentCapacity: number | null;
+  sessionStartMinute: number | null;
+  sessionEndMinute: number | null;
+  templateActivityId: number | null;
   maxAttempts: number;
   questionCount: number;
   createdAt: string;

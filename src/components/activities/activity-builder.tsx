@@ -19,6 +19,7 @@ import { useToast } from "@/components/ui/toast";
 import { ACTIVITY_LIMITS } from "@/lib/activity-rules";
 import { isoToLocalInput, localInputToIso } from "@/lib/datetime";
 import type { ActivityDetailDto } from "@/lib/dto-types";
+import { timeInputValue, timeToMinute } from "@/lib/schedule-dates";
 import { requestJson } from "@/lib/request-json";
 import { CTA_CLASSES } from "@/lib/ui-classes";
 
@@ -36,6 +37,9 @@ type FormState = {
   opensAt: string;
   closesAt: string;
   durationMinutes: string;
+  studentCapacity: string;
+  sessionStart: string;
+  sessionEnd: string;
   maxAttempts: "1" | "2";
   questions: QuestionState[];
 };
@@ -61,6 +65,9 @@ function blankForm(classrooms: ClassroomOption[]): FormState {
     opensAt: "",
     closesAt: "",
     durationMinutes: "",
+    studentCapacity: "",
+    sessionStart: "",
+    sessionEnd: "",
     maxAttempts: "1",
     questions: [blankQuestion()],
   };
@@ -74,6 +81,9 @@ function formFromActivity(activity: ActivityDetailDto): FormState {
     opensAt: isoToLocalInput(activity.opensAt),
     closesAt: isoToLocalInput(activity.closesAt),
     durationMinutes: activity.durationMinutes === null ? "" : String(activity.durationMinutes),
+    studentCapacity: activity.studentCapacity === null ? "" : String(activity.studentCapacity),
+    sessionStart: timeInputValue(activity.sessionStartMinute),
+    sessionEnd: timeInputValue(activity.sessionEndMinute),
     maxAttempts: activity.maxAttempts === 2 ? "2" : "1",
     questions: activity.questions.map((q) => ({
       key: nextKey(),
@@ -93,6 +103,9 @@ function toPayload(form: FormState) {
     opensAt: localInputToIso(form.opensAt),
     closesAt: localInputToIso(form.closesAt),
     durationMinutes: form.durationMinutes.trim() === "" ? null : Number(form.durationMinutes),
+    studentCapacity: form.studentCapacity === "" ? null : Number(form.studentCapacity),
+    sessionStartMinute: form.sessionStart === "" ? null : timeToMinute(form.sessionStart),
+    sessionEndMinute: form.sessionEnd === "" ? null : timeToMinute(form.sessionEnd),
     maxAttempts: Number(form.maxAttempts),
     questions: form.questions.map((q) => ({
       questionText: q.questionText,
@@ -117,6 +130,7 @@ export function ActivityBuilder({
   classrooms: ClassroomOption[];
   initial: ActivityDetailDto | null;
 }) {
+  const legacySchedule = Boolean(initial && (initial.opensAt || initial.closesAt) && initial.sessionStartMinute === null);
   const router = useRouter();
   const { toast } = useToast();
   const [form, setForm] = useState<FormState>(() =>
@@ -154,6 +168,11 @@ export function ActivityBuilder({
   }
 
   async function save(mode: "draft" | "publish") {
+    if (!legacySchedule && !form.studentCapacity.trim()) {
+      setErrors({ studentCapacity: "Enter the maximum number of students per session." });
+      toast({ variant: "error", title: "Enter a student limit" });
+      return;
+    }
     setPending(mode);
     setErrors({});
 
@@ -197,7 +216,7 @@ export function ActivityBuilder({
       return;
     }
 
-    toast({ title: "Activity published", description: "It is ready. Student participation is not open yet." });
+    toast({ title: "Activity published", description: "Add the activity to the calendar to schedule a session." });
     router.push(`/activities/${activityId}`);
   }
 
@@ -295,47 +314,77 @@ export function ActivityBuilder({
 
       <Card>
         <CardHeader>
-          <CardTitle>Schedule and attempts</CardTitle>
+          <CardTitle>Session availability</CardTitle>
           <CardDescription>
-            Times use this computer&apos;s clock. The server checks them when you save and publish.
+            {legacySchedule
+              ? "This activity uses the original dated schedule."
+              : "Set the opening and closing times in Manila time. After publishing, choose one or more dates on the calendar."}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
+          {legacySchedule ? (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="opensAt">Opens</Label>
+                <Input
+                  id="opensAt"
+                  type="datetime-local"
+                  value={form.opensAt}
+                  onChange={(e) => set("opensAt", e.target.value)}
+                  aria-invalid={Boolean(errors.opensAt)}
+                />
+                {err("opensAt")}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="closesAt">Closes</Label>
+                <Input
+                  id="closesAt"
+                  type="datetime-local"
+                  value={form.closesAt}
+                  onChange={(e) => set("closesAt", e.target.value)}
+                  aria-invalid={Boolean(errors.closesAt)}
+                />
+                {err("closesAt")}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="durationMinutes">Answering time limit in minutes (optional)</Label>
+                <Input
+                  id="durationMinutes"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={ACTIVITY_LIMITS.DURATION_MAX_MINUTES}
+                  value={form.durationMinutes}
+                  onChange={(e) => set("durationMinutes", e.target.value)}
+                  aria-invalid={Boolean(errors.durationMinutes)}
+                />
+                {err("durationMinutes")}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="sessionStart">Opens at</Label>
+                <Input id="sessionStart" type="time" value={form.sessionStart}
+                  onChange={(e) => set("sessionStart", e.target.value)}
+                  aria-invalid={Boolean(errors.sessionStartMinute)} />
+                {err("sessionStartMinute")}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="sessionEnd">Closes at</Label>
+                <Input id="sessionEnd" type="time" value={form.sessionEnd}
+                  onChange={(e) => set("sessionEnd", e.target.value)}
+                  aria-invalid={Boolean(errors.sessionEndMinute)} />
+                {err("sessionEndMinute")}
+              </div>
+            </>
+          )}
           <div className="space-y-2">
-            <Label htmlFor="opensAt">Opens</Label>
-            <Input
-              id="opensAt"
-              type="datetime-local"
-              value={form.opensAt}
-              onChange={(e) => set("opensAt", e.target.value)}
-              aria-invalid={Boolean(errors.opensAt)}
-            />
-            {err("opensAt")}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="closesAt">Closes</Label>
-            <Input
-              id="closesAt"
-              type="datetime-local"
-              value={form.closesAt}
-              onChange={(e) => set("closesAt", e.target.value)}
-              aria-invalid={Boolean(errors.closesAt)}
-            />
-            {err("closesAt")}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="durationMinutes">Duration in minutes (optional)</Label>
-            <Input
-              id="durationMinutes"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={ACTIVITY_LIMITS.DURATION_MAX_MINUTES}
-              value={form.durationMinutes}
-              onChange={(e) => set("durationMinutes", e.target.value)}
-              aria-invalid={Boolean(errors.durationMinutes)}
-            />
-            {err("durationMinutes")}
+            <Label htmlFor="studentCapacity">Student limit per session</Label>
+            <Input id="studentCapacity" type="number" min={1} max={ACTIVITY_LIMITS.STUDENT_CAPACITY_MAX}
+              value={form.studentCapacity} onChange={(e) => set("studentCapacity", e.target.value)}
+              aria-invalid={Boolean(errors.studentCapacity)} />
+            {err("studentCapacity")}
           </div>
           <div className="space-y-2">
             <Label htmlFor="maxAttempts">Attempts allowed</Label>
